@@ -10,8 +10,8 @@ import {
   type AppFeature,
 } from "@/components/app/AppFeaturePrompt";
 import { useAuth, useUser } from "@clerk/nextjs";
-import { HERO_SLIDES, type HeroSlide } from "@/lib/heroCampaigns";
-import { fetchHeroBanners, prefetchHeroImages } from "@/lib/fetchHeroBanners";
+import { HERO_SLIDES, warmHeroImages, type HeroSlide } from "@/lib/heroCampaigns";
+import { fetchHeroBanners } from "@/lib/fetchHeroBanners";
 import { cartCount } from "@/lib/cart";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import { DEFAULT_REGION, formatProductPrice } from "@/lib/regions";
@@ -202,83 +202,76 @@ function stashPendingAdd(productId: string) {
 }
 
 function Starfield() {
-  const stars = useMemo(() => {
-    const out: {
-      left: string;
-      top: string;
-      size: number;
-      delay: number;
-      dur: number;
-      baseOpacity: number;
-      glow: number;
-    }[] = [];
+  const ref = useRef<HTMLCanvasElement>(null);
 
-    for (let i = 0; i < 280; i++) {
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d", { alpha: true });
+    if (!ctx) return;
+
+    const stars = Array.from({ length: 140 }, (_, i) => {
       const seed = (i * 16807 + 12345) % 2147483647;
-      const r1 = (seed % 10000) / 10000;
-      const r2 = ((seed * 3) % 10000) / 10000;
-      const r3 = ((seed * 7) % 10000) / 10000;
-      const r4 = ((seed * 13) % 10000) / 10000;
-      const r5 = ((seed * 17) % 10000) / 10000;
+      const r = (n: number) => ((seed * n) % 10000) / 10000;
+      return {
+        x: r(1),
+        y: r(3),
+        s: r(7) > 0.92 ? 1.8 : r(7) > 0.75 ? 1.2 : 0.7,
+        p: r(11) * Math.PI * 2,
+        sp: 0.4 + r(13) * 0.9,
+      };
+    });
 
-      let size = 0.8;
-      if (r3 > 0.92) size = 2.1 + r4 * 1.1;
-      else if (r3 > 0.78) size = 1.4 + r4 * 0.6;
-      else size = 0.7 + r4 * 0.7;
+    let raf = 0;
+    let running = true;
 
-      out.push({
-        left: `${r1 * 100}%`,
-        top: `${r2 * 100}%`,
-        size,
-        delay: r5 * 6,
-        dur: 2.8 + r3 * 4.2,
-        baseOpacity: 0.18 + r4 * 0.35,
-        glow: size > 1.6 ? 4 + r5 * 5 : 1.5 + r5 * 2.5,
-      });
-    }
-    return out;
+    const draw = (t: number) => {
+      if (!running) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      for (const star of stars) {
+        const tw = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 0.001 * star.sp + star.p));
+        ctx.globalAlpha = tw;
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(star.x * w, star.y * h, star.s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      raf = requestAnimationFrame(draw);
+    };
+
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        running = !!entry?.isIntersecting;
+        if (running) raf = requestAnimationFrame(draw);
+        else cancelAnimationFrame(raf);
+      },
+      { threshold: 0.05 },
+    );
+    io.observe(canvas);
+    raf = requestAnimationFrame(draw);
+
+    return () => {
+      running = false;
+      cancelAnimationFrame(raf);
+      io.disconnect();
+    };
   }, []);
 
   return (
-    <div
-      className="pointer-events-none absolute inset-0 overflow-hidden"
+    <canvas
+      ref={ref}
+      className="pointer-events-none absolute inset-0 h-full w-full"
       aria-hidden
-    >
-      {stars.map((s, i) => (
-        <span
-          key={i}
-          className="absolute rounded-full bg-white"
-          style={{
-            left: s.left,
-            top: s.top,
-            width: s.size,
-            height: s.size,
-            opacity: s.baseOpacity,
-            boxShadow: `0 0 ${s.glow}px ${s.glow * 0.45}px rgba(255, 255, 255, 0.55)`,
-            animation: `plazore-twinkle ${s.dur}s ease-in-out ${s.delay}s infinite`,
-            willChange: "opacity, transform",
-          }}
-        />
-      ))}
-
-      <style jsx>{`
-        @keyframes plazore-twinkle {
-          0%,
-          100% {
-            opacity: 0.15;
-            transform: scale(0.92);
-          }
-          40% {
-            opacity: 0.95;
-            transform: scale(1.08);
-          }
-          70% {
-            opacity: 0.45;
-            transform: scale(1);
-          }
-        }
-      `}</style>
-    </div>
+    />
   );
 }
 
@@ -937,8 +930,8 @@ function MallInner({
           forceRefresh: false,
         });
         if (slides?.length) {
+          await warmHeroImages(slides);
           setHeroSlides(slides);
-          prefetchHeroImages(slides);
         }
       } catch {
         /* keep HERO_SLIDES */

@@ -2,49 +2,47 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
-import type { HeroSlide } from "@/lib/heroCampaigns";
-import { HERO_SLIDES } from "@/lib/heroCampaigns";
+import {
+  HERO_SLIDES,
+  warmHeroImages,
+  type HeroSlide,
+} from "@/lib/heroCampaigns";
 
-const HOLD_MS = 7200;
-const FADE_MS = 1100;
+const HOLD_MS = 6800;
+const FADE_MS = 1200;
 const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 const FALLBACK_IMG = "/hero/welcome.png";
 
-function SafeHeroImg({
-  src,
-  live,
-}: {
-  src: string;
-  live: boolean;
-}) {
+function SafeHeroImg({ src, live }: { src: string; live: boolean }) {
   const [url, setUrl] = useState(src || FALLBACK_IMG);
-  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     setUrl(src || FALLBACK_IMG);
-    setFailed(false);
   }, [src]);
 
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={failed ? FALLBACK_IMG : url}
+      src={url}
       alt=""
       decoding="async"
       draggable={false}
       className="absolute inset-0 h-full w-full object-cover"
       style={{
-        transform: live ? "scale(1.07)" : "scale(1)",
-        transition: live
-          ? `transform ${HOLD_MS + FADE_MS}ms linear`
-          : "transform 0ms",
+        transform: live ? "scale(1.06)" : "scale(1.01)",
+        transition: `transform ${HOLD_MS + 400}ms linear`,
         willChange: "transform",
       }}
       onError={() => {
-        if (!failed) setFailed(true);
+        if (url !== FALLBACK_IMG) setUrl(FALLBACK_IMG);
       }}
     />
   );
+}
+
+function sameDeck(a: HeroSlide[], b: HeroSlide[]) {
+  if (a.length !== b.length) return false;
+  return a.every((s, i) => s.id === b[i]?.id && s.image === b[i]?.image);
 }
 
 type Props = {
@@ -53,103 +51,106 @@ type Props = {
 };
 
 export function HeroStage({ slides: rawSlides, onEnterShowroom }: Props) {
-  const slides = rawSlides?.length > 0 ? rawSlides : HERO_SLIDES;
-  const count = slides.length;
+  const incoming = rawSlides?.length ? rawSlides : HERO_SLIDES;
+  const [deck, setDeck] = useState<HeroSlide[]>(HERO_SLIDES);
   const [index, setIndex] = useState(0);
-  const [ready, setReady] = useState(false);
-  const [paused, setPaused] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [epoch, setEpoch] = useState(0);
+  const count = deck.length;
+  const indexRef = useRef(0);
 
-  const goTo = useCallback(
+  useEffect(() => {
+    indexRef.current = index;
+  }, [index]);
+
+  useEffect(() => {
+    let dead = false;
+    if (sameDeck(incoming, deck)) return;
+    void warmHeroImages(incoming).then(() => {
+      if (dead) return;
+      setDeck(incoming);
+      setIndex((i) => (incoming.length ? i % incoming.length : 0));
+    });
+    return () => {
+      dead = true;
+    };
+  }, [incoming, deck]);
+
+  const go = useCallback(
     (next: number) => {
       if (count < 2) return;
-      setIndex(((next % count) + count) % count);
+      const i = ((next % count) + count) % count;
+      if (i === indexRef.current) return;
+      setIndex(i);
+      setEpoch((e) => e + 1);
     },
     [count],
   );
 
   useEffect(() => {
-    setReady(true);
-    slides.forEach((s) => {
-      if (!s.image) return;
-      const img = new window.Image();
-      img.src = s.image;
-    });
-  }, [slides]);
-
-  useEffect(() => {
-    if (!ready || count < 2 || paused) return;
-    if (timerRef.current) clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => {
+    if (count < 2) return;
+    const id = window.setInterval(() => {
       setIndex((i) => (i + 1) % count);
     }, HOLD_MS);
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [ready, count, paused, index]);
+    return () => window.clearInterval(id);
+  }, [count, epoch]);
 
-  const current = slides[index] || HERO_SLIDES[0];
+  const current = deck[index] || deck[0] || HERO_SLIDES[0];
 
   return (
-    <section
-      className="relative h-dvh min-h-[560px] overflow-hidden bg-[#05070B]"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-    >
-      {slides.map((s, i) => {
+    <section className="relative h-[100dvh] min-h-[520px] overflow-hidden bg-[#05070B]">
+      {deck.map((s, i) => {
         const live = i === index;
         return (
           <div
-            key={s.id}
+            key={`${s.id}-${s.image}`}
             className="absolute inset-0"
             style={{
               opacity: live ? 1 : 0,
-              transition: ready ? `opacity ${FADE_MS}ms ${EASE}` : "none",
               zIndex: live ? 1 : 0,
-              willChange: "opacity",
+              transition: `opacity ${FADE_MS}ms ${EASE}`,
+              pointerEvents: live ? "auto" : "none",
             }}
             aria-hidden={!live}
           >
-            <SafeHeroImg src={s.image} live={live && ready} />
+            <SafeHeroImg src={s.image} live={live} />
           </div>
         );
       })}
 
-      {/* Color that blends into the photograph — never a solid slab */}
-      <div className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-r from-[#05070B]/88 via-[#05070B]/45 to-[#05070B]/10" />
-      <div className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-t from-[#05070B] via-[#05070B]/25 to-transparent" />
+      <div className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-r from-[#05070B]/90 via-[#05070B]/42 to-transparent" />
+      <div className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-t from-[#05070B] via-[#05070B]/20 to-transparent" />
       <div
-        className="pointer-events-none absolute inset-0 z-[2] mix-blend-soft-light opacity-70"
+        className="pointer-events-none absolute inset-0 z-[2] opacity-60 mix-blend-soft-light"
         style={{
           background:
-            "linear-gradient(115deg, rgba(0,229,117,0.28) 0%, rgba(8,20,28,0) 42%, rgba(43,109,232,0.22) 100%)",
+            "linear-gradient(120deg, rgba(0,229,117,0.22) 0%, rgba(5,7,11,0) 46%, rgba(43,109,232,0.2) 100%)",
         }}
       />
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-[2] h-32 bg-gradient-to-b from-black/45 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-[2] h-28 bg-gradient-to-b from-black/50 to-transparent sm:h-32" />
 
-      <div className="relative z-10 flex h-full flex-col justify-end px-5 pb-24 pt-28 sm:px-8 sm:pb-28 md:justify-center md:px-16 md:pb-0 lg:px-24">
+      <div className="relative z-10 flex h-full flex-col justify-end px-5 pb-[5.5rem] pt-24 sm:px-8 sm:pb-28 md:justify-center md:px-14 md:pb-16 lg:px-24">
         <div
-          key={current.id}
-          className="max-w-[20rem] sm:max-w-[28rem] md:max-w-[36rem]"
+          key={`${current.id}-${current.image}`}
+          className="max-w-[19rem] sm:max-w-[26rem] md:max-w-[34rem] lg:max-w-[40rem]"
         >
-          <p className="plazore-kicker text-[10px] font-semibold tracking-[0.42em] text-[#7DFFC6] sm:text-[11px]">
+          <p className="cine-kicker text-[10px] font-semibold tracking-[0.42em] text-[#7DFFC6] sm:text-[11px]">
             {current.kicker}
           </p>
-          <h1 className="plazore-headline mt-3 font-display font-medium leading-[0.98] tracking-[-0.03em] text-white text-[clamp(2.15rem,6.2vw,5.1rem)]">
+          <h1 className="cine-line mt-3 font-display font-medium leading-[0.98] tracking-[-0.03em] text-white text-[clamp(2rem,6vw,5rem)]">
             {current.headline}
           </h1>
-          <p className="plazore-sub mt-4 max-w-md text-[13px] leading-relaxed text-white/70 sm:text-[15px] md:text-[16px]">
+          <p className="cine-sub mt-3 max-w-md text-[13px] leading-relaxed text-white/72 sm:mt-4 sm:text-[15px]">
             {current.subheadline}
           </p>
           <button
             type="button"
             onClick={onEnterShowroom}
-            className="plazore-cta mt-7 inline-flex items-center px-6 py-3 text-[11px] font-semibold tracking-[0.2em] uppercase text-white transition duration-500 hover:brightness-110 active:translate-y-px sm:px-7 sm:py-3.5"
+            className="cine-cta mt-6 inline-flex items-center px-5 py-3 text-[11px] font-semibold tracking-[0.18em] uppercase text-white transition duration-500 hover:brightness-110 active:translate-y-px sm:mt-7 sm:px-7 sm:py-3.5"
             style={{
               background:
-                "linear-gradient(100deg, #06281C 0%, #0B6B45 28%, #0E4F8A 72%, #12306A 100%)",
+                "linear-gradient(100deg, #06281C 0%, #0B6B45 30%, #0E4F8A 74%, #12306A 100%)",
               boxShadow:
-                "0 1px 0 rgba(255,255,255,0.18) inset, 0 14px 40px rgba(0,0,0,0.35)",
+                "0 1px 0 rgba(255,255,255,0.16) inset, 0 16px 40px rgba(0,0,0,0.35)",
               border: "1px solid rgba(125,255,198,0.28)",
             }}
           >
@@ -159,36 +160,36 @@ export function HeroStage({ slides: rawSlides, onEnterShowroom }: Props) {
       </div>
 
       {count > 1 ? (
-        <div className="absolute right-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2.5 sm:right-6 md:right-10">
+        <div className="absolute right-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2 sm:right-6 sm:gap-2.5 md:right-10">
           <button
             type="button"
-            onClick={() => goTo(index - 1)}
+            onClick={() => go(index - 1)}
             aria-label="Previous slide"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/35 text-white/85 backdrop-blur-md transition duration-300 hover:border-white/40 hover:bg-black/55 hover:text-white active:scale-95 sm:h-12 sm:w-12"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/40 text-white/90 backdrop-blur-md transition duration-300 hover:bg-black/60 active:scale-95 sm:h-12 sm:w-12"
           >
-            <ChevronLeft className="h-4 w-4 sm:h-[18px] sm:w-[18px]" strokeWidth={1.6} />
+            <ChevronLeft className="h-4 w-4" strokeWidth={1.6} />
           </button>
           <button
             type="button"
-            onClick={() => goTo(index + 1)}
+            onClick={() => go(index + 1)}
             aria-label="Next slide"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/35 text-white/85 backdrop-blur-md transition duration-300 hover:border-white/40 hover:bg-black/55 hover:text-white active:scale-95 sm:h-12 sm:w-12"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/40 text-white/90 backdrop-blur-md transition duration-300 hover:bg-black/60 active:scale-95 sm:h-12 sm:w-12"
           >
-            <ChevronRight className="h-4 w-4 sm:h-[18px] sm:w-[18px]" strokeWidth={1.6} />
+            <ChevronRight className="h-4 w-4" strokeWidth={1.6} />
           </button>
         </div>
       ) : null}
 
       {count > 1 ? (
-        <div className="absolute bottom-20 left-5 z-20 flex items-center gap-1.5 sm:bottom-24 sm:left-8 md:bottom-10 md:left-16 lg:left-24">
-          {slides.map((s, i) => (
+        <div className="absolute bottom-[4.25rem] left-5 z-20 flex items-center gap-1.5 sm:bottom-24 sm:left-8 md:bottom-10 md:left-14 lg:left-24">
+          {deck.map((s, i) => (
             <button
               key={s.id}
               type="button"
               aria-label={s.kicker}
-              onClick={() => goTo(i)}
-              className={`h-[2px] transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                i === index ? "w-10 bg-[#00E575]" : "w-4 bg-white/30 hover:bg-white/55"
+              onClick={() => go(i)}
+              className={`h-[2px] transition-all duration-700 ${
+                i === index ? "w-9 bg-[#00E575]" : "w-3.5 bg-white/30"
               }`}
             />
           ))}
@@ -198,7 +199,7 @@ export function HeroStage({ slides: rawSlides, onEnterShowroom }: Props) {
       <button
         type="button"
         onClick={onEnterShowroom}
-        className="absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-1 text-white/50 transition hover:text-white/90"
+        className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-1 text-white/50 transition duration-300 hover:text-white/90 sm:bottom-5"
         aria-label="Enter showroom"
       >
         <span className="text-[9px] font-semibold tracking-[0.28em] uppercase">
@@ -208,22 +209,25 @@ export function HeroStage({ slides: rawSlides, onEnterShowroom }: Props) {
       </button>
 
       <style jsx>{`
-        .plazore-kicker {
-          animation: plazore-rise 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+        .cine-kicker,
+        .cine-line,
+        .cine-sub,
+        .cine-cta {
+          animation: cine-rise 980ms cubic-bezier(0.22, 1, 0.36, 1) both;
         }
-        .plazore-headline {
-          animation: plazore-rise 1000ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
+        .cine-line {
+          animation-delay: 70ms;
         }
-        .plazore-sub {
-          animation: plazore-rise 1000ms cubic-bezier(0.22, 1, 0.36, 1) 160ms both;
+        .cine-sub {
+          animation-delay: 140ms;
         }
-        .plazore-cta {
-          animation: plazore-rise 1000ms cubic-bezier(0.22, 1, 0.36, 1) 240ms both;
+        .cine-cta {
+          animation-delay: 210ms;
         }
-        @keyframes plazore-rise {
+        @keyframes cine-rise {
           from {
             opacity: 0;
-            transform: translate3d(0, 18px, 0);
+            transform: translate3d(0, 14px, 0);
           }
           to {
             opacity: 1;
