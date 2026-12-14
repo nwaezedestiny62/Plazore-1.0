@@ -433,56 +433,23 @@ function MallChrome({
         </Link>
 
         <nav className="flex items-center gap-4 lg:gap-8">
-          <Link
-            href="/"
-            className="text-[10px] font-semibold tracking-[0.2em] uppercase text-text lg:text-[11px]"
-          >
-            Mall
-          </Link>
-          <Link
-            href="/browse"
-            className="text-[10px] font-semibold tracking-[0.2em] uppercase text-white/55 transition duration-300 hover:text-text lg:text-[11px]"
-          >
-            Browse
-          </Link>
-
-          <Link
-            href="/lounge"
-            className="group relative inline-flex items-center gap-2 overflow-hidden border border-white/15 px-3 py-1.5 text-[10px] font-extrabold tracking-[0.22em] uppercase text-white transition duration-200 hover:brightness-110 active:translate-y-[1px] lg:gap-2.5 lg:px-4 lg:py-2 lg:text-[11px]"
-            style={{
-              background:
-                "linear-gradient(135deg, #00E575 0%, #0ECF7A 38%, #2B6DE8 72%, #3B82F6 100%)",
-              boxShadow:
-                "0 1px 0 rgba(255,255,255,0.35) inset, 0 -2px 0 rgba(0,0,0,0.28) inset, 0 6px 18px rgba(59,130,246,0.28), 0 2px 0 rgba(0,0,0,0.35)",
-            }}
-          >
-            <span
-              aria-hidden
-              className="pointer-events-none absolute inset-x-0 top-0 h-[45%] bg-gradient-to-b from-white/25 to-transparent"
-            />
-            <span
-              aria-hidden
-              className="pointer-events-none absolute left-0 top-0 h-full w-[3px] bg-[#00E575]"
-            />
-            <span
-              aria-hidden
-              className="pointer-events-none absolute right-0 top-0 h-full w-[3px] bg-[#3B82F6]"
-            />
-            <span className="relative">Lounge</span>
-            <span className="relative flex h-1.5 w-1.5 shrink-0">
-              <span className="absolute inline-flex h-full w-full animate-ping bg-white/80 opacity-45" />
-              <span className="relative inline-flex h-1.5 w-1.5 bg-white shadow-[0_0_8px_rgba(255,255,255,0.8)]" />
-            </span>
-          </Link>
-
-          <button
-            type="button"
-            onClick={() => setPrompt("wishlist")}
-            className="text-[10px] font-semibold tracking-[0.2em] uppercase text-white/55 transition duration-300 hover:text-text lg:text-[11px]"
-          >
-            Wishlist
-          </button>
-        </nav>
+  <Link href="/" className="text-[10px] font-semibold tracking-[0.2em] uppercase text-text lg:text-[11px]">
+    Mall
+  </Link>
+  <Link href="/browse" className="text-[10px] font-semibold tracking-[0.2em] uppercase text-white/55 transition duration-300 hover:text-text lg:text-[11px]">
+    Browse
+  </Link>
+  <Link href="/lounge" className="text-[10px] font-semibold tracking-[0.2em] uppercase text-white/55 transition duration-300 hover:text-text lg:text-[11px]">
+    Lounge
+  </Link>
+  <button
+    type="button"
+    onClick={() => setPrompt("wishlist")}
+    className="text-[10px] font-semibold tracking-[0.2em] uppercase text-white/55 transition duration-300 hover:text-text lg:text-[11px]"
+  >
+    Wishlist
+  </button>
+</nav>
 
         <div className="flex shrink-0 items-center gap-1">
           <Link

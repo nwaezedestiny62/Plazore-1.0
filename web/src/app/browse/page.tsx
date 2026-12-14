@@ -92,35 +92,52 @@ type Suggestion = {
 
 /* ───────── helpers ───────── */
 
+type LooseRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): LooseRecord {
+  return value && typeof value === "object" ? (value as LooseRecord) : {};
+}
+
+function productExtra(p: Product): LooseRecord {
+  return asRecord(p);
+}
+
+function textOf(value: unknown): string {
+  if (value == null) return "";
+  return String(value);
+}
+
 function categoryOf(p: Product) {
-  return typeof p.category === "string"
-    ? p.category
-    : String((p.category as any)?.name || "");
+  if (typeof p.category === "string") return p.category;
+  return String(asRecord(p.category).name || "");
 }
 
 function getSeller(p: Product): SellerInfo | null {
-  const s = p.seller as any;
+  const s = p.seller as unknown;
   if (!s) return null;
   if (typeof s === "string") return { _id: s };
-  if (!s._id) return null;
+  const rec = asRecord(s);
+  if (!rec._id) return null;
   return {
-    _id: String(s._id),
-    name: s.name,
-    storeName: s.storeName,
-    storeLogo: s.storeLogo,
+    _id: String(rec._id),
+    name: rec.name ? String(rec.name) : undefined,
+    storeName: rec.storeName ? String(rec.storeName) : undefined,
+    storeLogo: rec.storeLogo ? String(rec.storeLogo) : undefined,
   };
 }
 
 function viewScore(p: Product): number {
-  const x = p as any;
+  const x = productExtra(p);
+  const stats = asRecord(x.stats);
+  const analytics = asRecord(x.analytics);
   for (const c of [
     x.viewCount,
     x.views,
     x.viewsCount,
     x.impressionCount,
     x.impressions,
-    x.stats?.views,
-    x.analytics?.views,
+    stats.views,
+    analytics.views,
   ]) {
     const n = Number(c);
     if (Number.isFinite(n) && n >= 0) return n;
@@ -129,7 +146,7 @@ function viewScore(p: Product): number {
 }
 
 function productPrice(p: Product) {
-  const x = p as any;
+  const x = productExtra(p);
   for (const c of [x.price, x.salePrice, x.displayPrice, x.amount]) {
     const n = typeof c === "string" ? parseFloat(c) : Number(c);
     if (Number.isFinite(n) && n > 0) return n;
@@ -138,16 +155,16 @@ function productPrice(p: Product) {
 }
 
 function productCreated(p: Product) {
-  const t = new Date((p as any).createdAt || 0).getTime();
+  const t = new Date(String(productExtra(p).createdAt || 0)).getTime();
   return Number.isFinite(t) ? t : 0;
 }
 
 function getSpecs(p: Product): Record<string, string> {
-  const raw = (p as any).specifications;
+  const raw = productExtra(p).specifications;
   if (!raw || typeof raw !== "object") return {};
   const out: Record<string, string> = {};
   if (raw instanceof Map) {
-    raw.forEach((v: any, k: any) => {
+    raw.forEach((v: unknown, k: unknown) => {
       const key = String(k || "").trim();
       const val = String(v ?? "").trim();
       if (key && val) out[key] = val;
@@ -163,17 +180,19 @@ function getSpecs(p: Product): Record<string, string> {
 }
 
 function locationBlob(p: Product) {
-  const fl = (p as any).fulfillmentLocation || {};
-  return [fl.displayLabel, fl.city, fl.state, fl.country, (p as any).region]
+  const extra = productExtra(p);
+  const fl = asRecord(extra.fulfillmentLocation);
+  return [fl.displayLabel, fl.city, fl.state, fl.country, extra.region]
     .filter(Boolean)
     .map((s) => String(s).toLowerCase())
     .join(" ");
 }
 
 function locParts(p: Product) {
-  const fl = (p as any).fulfillmentLocation || {};
+  const extra = productExtra(p);
+  const fl = asRecord(extra.fulfillmentLocation);
   return {
-    region: String((p as any).region || fl.region || fl.country || "").trim(),
+    region: String(extra.region || fl.region || fl.country || "").trim(),
     state: String(fl.state || "").trim(),
     city: String(fl.city || "").trim(),
   };
@@ -226,12 +245,12 @@ function matchesSearch(p: Product, q: string) {
     .toLowerCase();
   return (
     textMatch((p.name || "").toLowerCase(), ql) ||
-    textMatch(String((p as any).brand || "").toLowerCase(), ql) ||
+    textMatch(String(productExtra(p).brand || "").toLowerCase(), ql) ||
     textMatch(categoryOf(p).toLowerCase(), ql) ||
     textMatch(locationBlob(p), ql) ||
     textMatch(store, ql) ||
     textMatch(specBlob, ql) ||
-    textMatch(String((p as any).description || "").toLowerCase(), ql)
+    textMatch(String(productExtra(p).description || "").toLowerCase(), ql)
   );
 }
 
@@ -351,19 +370,6 @@ const PRODUCT_GRID =
   "md:grid-cols-3 md:gap-x-6 md:gap-y-10 " +
   "lg:grid-cols-4 lg:gap-x-8 lg:gap-y-11 " +
   "xl:grid-cols-5 xl:gap-x-9 xl:gap-y-12";
-
-/** Exact Mall.tsx CustomBarIcon */
-function CustomBarIcon({ className = "" }: { className?: string }) {
-  return (
-    <span
-      className={`flex w-[22px] flex-col items-start gap-[5.5px] ${className}`}
-    >
-      <span className="block h-[2.6px] w-[22px] bg-current" />
-      <span className="block h-[2.6px] w-[15px] bg-current" />
-      <span className="block h-[2.6px] w-[22px] bg-current" />
-    </span>
-  );
-}
 
 /** Room 2 cell pattern: space between cards, card still full-showing */
 const ProductCell = memo(function ProductCell({
@@ -610,9 +616,10 @@ function BrowseInner() {
 
     skipUrlWrite.current = true;
     if (q) {
-      setQuery(q);
-      setDebounced(q);
-      setSuggestQ(q);
+      const nextQuery = String(q);
+      setQuery(nextQuery);
+      setDebounced(nextQuery);
+      setSuggestQ(nextQuery);
     }
     if (cat) setActiveCategory(cat);
     setLoc({
@@ -742,7 +749,7 @@ function BrowseInner() {
   }, [query, startTransition]);
 
   useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
+    setVisibleCount(Number(PAGE_SIZE));
   }, [
     debounced,
     activeCategory,
@@ -788,7 +795,7 @@ function BrowseInner() {
           p,
           score:
             matchScore(p.name || "", suggestQ) * 1.25 +
-            matchScore(String((p as any).brand || ""), suggestQ) * 0.35,
+            matchScore(String(productExtra(p).brand || ""), suggestQ) * 0.35,
         }))
         .filter((x) => x.score > 8)
         .sort((a, b) => b.score - a.score)
@@ -798,9 +805,9 @@ function BrowseInner() {
             id: `p-${p._id}`,
             kind: "product",
             label: p.name || "Product",
-            sub: (p as any).brand || categoryOf(p) || undefined,
+            sub: textOf(productExtra(p).brand) || categoryOf(p) || undefined,
             value: p.name || "",
-            meta: p._id,
+            meta: String(p._id),
             image: p.images?.[0],
             score,
           }),
@@ -830,7 +837,7 @@ function BrowseInner() {
 
       const brands = new Set<string>();
       allProducts.forEach((p) => {
-        const b = String((p as any).brand || "").trim();
+        const b = String(productExtra(p).brand || "").trim();
         if (b && textMatch(b.toLowerCase(), ql)) brands.add(b);
       });
       Array.from(brands)
@@ -838,7 +845,7 @@ function BrowseInner() {
         .forEach((b, i) => {
           const sample = allProducts.find(
             (p) =>
-              String((p as any).brand || "").toLowerCase() ===
+              String(productExtra(p).brand || "").toLowerCase() ===
                 b.toLowerCase() && p.images?.[0],
           );
           push({
@@ -876,42 +883,50 @@ function BrowseInner() {
         if (seq !== suggestSeq.current) return;
 
         const mapped: Suggestion[] = (data.items || []).map((it) => {
-          let image = it.image;
-          if (!image && it.kind === "product" && it.meta) {
-            const p =
-              (data.products || []).find(
-                (x: any) => String(x._id) === String(it.meta),
-              ) ||
-              allProducts.find((x) => String(x._id) === String(it.meta));
-            image = p?.images?.[0];
-          }
-          if (!image && it.kind === "store") {
-            const s = (data.stores || []).find(
-              (x) => String(x._id) === String(it.meta || it.id),
+          const row = asRecord(it);
+          const kind = (textOf(row.kind) || "product") as Suggestion["kind"];
+          const label = textOf(row.label);
+          const value = textOf(row.value || row.label);
+          const meta = textOf(row.meta) || undefined;
+          const id = textOf(row.id || label);
+          let image = textOf(row.image) || undefined;
+          if (!image && kind === "product" && meta) {
+            const fromApi = (data.products || []).find(
+              (x) => textOf(asRecord(x)._id) === meta,
             );
-            image = s?.storeLogo;
+            const fromLocal = allProducts.find((x) => String(x._id) === meta);
+            const imgs = asRecord(fromApi).images;
+            const first = Array.isArray(imgs) ? textOf(imgs[0]) : "";
+            image = first || fromLocal?.images?.[0];
           }
-          if (!image && it.kind === "category") {
-            image = floorImageForCategory(it.label || it.value);
+          if (!image && kind === "store") {
+            const s = (data.stores || []).find(
+              (x) => textOf(asRecord(x)._id) === (meta || id),
+            );
+            image = textOf(asRecord(s).storeLogo) || undefined;
           }
-          if (!image && it.kind === "brand") {
+          if (!image && kind === "category") {
+            image = floorImageForCategory(label || value);
+          }
+          if (!image && kind === "brand") {
             const sample = allProducts.find(
               (p) =>
-                String((p as any).brand || "").toLowerCase() ===
-                  (it.label || it.value).toLowerCase() && p.images?.[0],
+                textOf(productExtra(p).brand).toLowerCase() ===
+                  (label || value).toLowerCase() && p.images?.[0],
             );
             image = sample?.images?.[0];
           }
-          return {
-            id: it.id,
-            kind: it.kind,
-            label: it.label,
-            sub: it.sub,
-            value: it.value,
-            meta: it.meta,
+          const suggestion: Suggestion = {
+            id,
+            kind,
+            label,
+            sub: textOf(row.sub) || undefined,
+            value,
+            meta,
             image,
-            score: matchScore(it.label, suggestQ) + 15,
+            score: matchScore(label, suggestQ) + 15,
           };
+          return suggestion;
         });
 
         const client = buildClient();
@@ -1188,7 +1203,8 @@ function BrowseInner() {
         if (Number.isFinite(min) && price < min) return false;
         if (Number.isFinite(max) && price > max) return false;
         if (inStockOnly) {
-          const stock = Number((p as any).stock ?? (p as any).quantity ?? 1);
+          const extra = productExtra(p);
+          const stock = Number(extra.stock ?? extra.quantity ?? 1);
           if (Number.isFinite(stock) && stock <= 0) return false;
         }
         return true;
@@ -1247,7 +1263,7 @@ function BrowseInner() {
             count: 1,
           });
       }
-      const b = String((p as any).brand || "").trim();
+      const b = String(productExtra(p).brand || "").trim();
       if (b) brandSet.add(b);
       const c = categoryOf(p);
       if (c) catSet.add(c);
@@ -1450,10 +1466,9 @@ function BrowseInner() {
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-3 sm:h-16 sm:px-4">
           <Link
             href="/lounge"
-            className="flex h-10 w-10 items-center justify-center text-white/75 transition hover:text-white"
-            aria-label="Menu"
+            className="text-[10px] font-semibold tracking-[0.2em] uppercase text-white/55 transition duration-300 hover:text-white sm:text-[11px]"
           >
-            <CustomBarIcon />
+            Lounge
           </Link>
           <Link href="/" className="flex shrink-0 items-center">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -2009,7 +2024,7 @@ function BrowseInner() {
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {list.map((r) => {
-                      const on = (loc as any)[field] === r.name;
+                      const on = loc[field] === r.name;
                       return (
                         <button
                           key={r.name}
@@ -2022,7 +2037,7 @@ function BrowseInner() {
                           }
                           className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                             on
-                              ? "bg-[#3B82F6]/2 text-[#60A5FA]"
+                              ? "bg-[#3B82F6]/20 text-[#60A5FA]"
                               : "bg-white/[0.05] text-white/65 hover:bg-white/[0.08]"
                           }`}
                         >
