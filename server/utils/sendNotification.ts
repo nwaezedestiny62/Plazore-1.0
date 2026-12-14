@@ -1,7 +1,12 @@
 /**
- * Plazore — dual delivery.
- * Native push ALWAYS runs when the user has a token.
- * Indoor Notification.create failure must NOT cancel the popup.
+ * Plazore — multi-channel notify.
+ *
+ * Indoor Notification.create failure must NOT cancel push.
+ * Push failure must NOT cancel email.
+ * Email / WhatsApp failures never throw to callers.
+ *
+ * Seller-critical helpers also email the seller (Resend).
+ * WhatsApp is stubbed until Business API is configured (from 08139944160).
  */
 
 import Notification, {
@@ -10,6 +15,11 @@ import Notification, {
 } from "../models/Notification.js";
 import User from "../models/User.js";
 import { sendPushToToken } from "./sendExpoPush.js";
+import {
+  sendSellerTransactionalEmail,
+  sendSellerWhatsAppStub,
+  type SellerEmailKind,
+} from "../services/sellerTransactionalEmail.js";
 
 export type { NotificationType };
 export { NOTIFICATION_TYPES };
@@ -30,6 +40,10 @@ export interface SendNotificationOptions {
   announcementId?: string;
   releaseAt?: string | Date | null;
   skipPush?: boolean;
+  /** When true, also attempt seller email (+ future WhatsApp). */
+  alsoEmailSeller?: boolean;
+  emailKind?: SellerEmailKind;
+  amountLabel?: string;
 }
 
 function normalizeType(raw: string | undefined): NotificationType {
@@ -60,6 +74,62 @@ function isObjectIdLike(value?: string): boolean {
   return !!value && /^[a-fA-F0-9]{24}$/.test(value);
 }
 
+async function deliverSellerEmailAndWhatsApp(opts: {
+  userId: string;
+  kind: SellerEmailKind;
+  title: string;
+  message: string;
+  orderId?: string;
+  orderNumber?: string;
+  productName?: string;
+  amountLabel?: string;
+}) {
+  if (!isObjectIdLike(opts.userId)) return;
+
+  try {
+    const user = await User.findById(opts.userId)
+      .select("email phone name storeName")
+      .lean();
+
+    if (!user) {
+      console.warn("[seller-channel] user not found", opts.userId);
+      return;
+    }
+
+    const email = String((user as any).email || "").trim();
+    const phone = String((user as any).phone || "").trim();
+
+    if (email) {
+      await sendSellerTransactionalEmail({
+        to: email,
+        sellerName: String((user as any).name || ""),
+        storeName: String((user as any).storeName || ""),
+        kind: opts.kind,
+        title: opts.title,
+        message: opts.message,
+        orderId: opts.orderId,
+        orderNumber: opts.orderNumber,
+        productName: opts.productName,
+        amountLabel: opts.amountLabel,
+      });
+    } else {
+      console.warn("[seller-channel] no email on seller", opts.userId);
+    }
+
+    if (phone) {
+      await sendSellerWhatsAppStub({
+        phone,
+        kind: opts.kind,
+        text: `${opts.title}\n\n${opts.message}${
+          opts.orderNumber ? `\nOrder: ${opts.orderNumber}` : ""
+        }`,
+      });
+    }
+  } catch (err) {
+    console.error("[seller-channel] delivery error:", err);
+  }
+}
+
 export async function sendNotification(opts: SendNotificationOptions) {
   const userId = String(opts.userId || "").trim();
   if (!userId) return null;
@@ -88,12 +158,14 @@ export async function sendNotification(opts: SendNotificationOptions) {
     };
     if (isObjectIdLike(opts.orderId)) base.order = opts.orderId;
     if (opts.orderNumber) base.orderNumber = opts.orderNumber;
-    if (isObjectIdLike(opts.conversationId)) base.conversation = opts.conversationId;
+    if (isObjectIdLike(opts.conversationId))
+      base.conversation = opts.conversationId;
     if (isObjectIdLike(opts.productId)) base.product = opts.productId;
     if (opts.productName) base.productName = opts.productName;
     if (isObjectIdLike(opts.contactId)) base.contact = opts.contactId;
     if (isObjectIdLike(opts.reportId)) base.report = opts.reportId;
-    if (isObjectIdLike(opts.announcementId)) base.announcement = opts.announcementId;
+    if (isObjectIdLike(opts.announcementId))
+      base.announcement = opts.announcementId;
 
     try {
       doc = await Notification.create(base);
@@ -133,6 +205,32 @@ export async function sendNotification(opts: SendNotificationOptions) {
     } catch (err) {
       console.error("[notify] native push failed:", err);
     }
+  }
+
+  if (opts.alsoEmailSeller) {
+    const kind: SellerEmailKind =
+      opts.emailKind ||
+      (type === "payment_released"
+        ? "payment_released"
+        : type === "ship_required"
+          ? "ship_required"
+          : type === "new_order"
+            ? "new_order"
+            : type === "order_delivered"
+              ? "order_delivered"
+              : "new_order");
+
+    // Fire-and-forget style: already catch-inside
+    await deliverSellerEmailAndWhatsApp({
+      userId,
+      kind,
+      title: opts.title,
+      message: fullMessage,
+      orderId: opts.orderId,
+      orderNumber: opts.orderNumber,
+      productName: opts.productName,
+      amountLabel: opts.amountLabel,
+    });
   }
 
   return doc;
@@ -198,25 +296,57 @@ async function pushNative(opts: {
   });
 }
 
+/** Payment confirmed → seller must ship (indoor + push + email). */
 export async function notifySellerShipRequired(opts: {
   sellerId: string;
   orderId: string;
   orderNumber: string;
   productName?: string;
+  amountLabel?: string;
 }) {
   const name = opts.productName ? ` | ${opts.productName}` : "";
+  const amountBit = opts.amountLabel ? ` Paid ${opts.amountLabel}.` : "";
   return sendNotification({
     userId: opts.sellerId,
     type: "ship_required",
     title: "Ship this order now",
-    message: `Payment confirmed for ${opts.orderNumber}${name}. Pack and ship as soon as you can.`,
+    message: `Payment confirmed for ${opts.orderNumber}${name}.${amountBit} Pack and ship as soon as you can.`,
     orderId: opts.orderId,
     orderNumber: opts.orderNumber,
     productName: opts.productName,
     link: `/seller/orders/${opts.orderId}`,
+    alsoEmailSeller: true,
+    emailKind: "ship_required",
+    amountLabel: opts.amountLabel,
   });
 }
 
+/** New paid order summary for seller (indoor + push + email). */
+export async function notifySellerNewOrder(opts: {
+  sellerId: string;
+  orderId: string;
+  orderNumber: string;
+  productName?: string;
+  amountLabel?: string;
+}) {
+  const name = opts.productName ? ` (${opts.productName})` : "";
+  const amt = opts.amountLabel ? ` · ${opts.amountLabel}` : "";
+  return sendNotification({
+    userId: opts.sellerId,
+    type: "new_order",
+    title: "Payment confirmed — ship now",
+    message: `You have a paid order ${opts.orderNumber}${name}${amt}. Open your seller dashboard to fulfil it.`,
+    orderId: opts.orderId,
+    orderNumber: opts.orderNumber,
+    productName: opts.productName,
+    link: `/seller/orders/${opts.orderId}`,
+    alsoEmailSeller: true,
+    emailKind: "new_order",
+    amountLabel: opts.amountLabel,
+  });
+}
+
+/** Payout completed (indoor + push + email). */
 export async function notifySellerPaymentReleased(opts: {
   sellerId: string;
   orderId: string;
@@ -228,10 +358,39 @@ export async function notifySellerPaymentReleased(opts: {
     userId: opts.sellerId,
     type: "payment_released",
     title: "Payout released",
-    message: `Your payout for ${opts.orderNumber}${amt} has been released.`,
+    message: `Your payout for ${opts.orderNumber}${amt} has been released to your payout account.`,
     orderId: opts.orderId,
     orderNumber: opts.orderNumber,
     link: `/seller/orders/${opts.orderId}`,
+    alsoEmailSeller: true,
+    emailKind: "payment_released",
+    amountLabel: opts.amountLabel,
+  });
+}
+
+/** Payout failed or blocked (indoor + push + email). */
+export async function notifySellerPayoutFailed(opts: {
+  sellerId: string;
+  orderId: string;
+  orderNumber: string;
+  reason?: string;
+  amountLabel?: string;
+}) {
+  const reason = String(opts.reason || "Transfer could not be completed")
+    .trim()
+    .slice(0, 200);
+  const amt = opts.amountLabel ? ` (${opts.amountLabel})` : "";
+  return sendNotification({
+    userId: opts.sellerId,
+    type: "general",
+    title: "Payout needs attention",
+    message: `We could not complete the payout for ${opts.orderNumber}${amt}. ${reason}. Check your bank / Connect details in seller settings, then contact Plazore if it persists.`,
+    orderId: opts.orderId,
+    orderNumber: opts.orderNumber,
+    link: `/seller/orders/${opts.orderId}`,
+    alsoEmailSeller: true,
+    emailKind: "payout_failed",
+    amountLabel: opts.amountLabel,
   });
 }
 

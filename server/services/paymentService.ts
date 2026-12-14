@@ -29,10 +29,7 @@ import {
   retrievePaymentIntent,
 } from "./stripe/paymentIntents.js";
 import { writePaymentAudit } from "../utils/paymentAudit.js";
-import {
-  sendNotification,
-  notifySellerShipRequired,
-} from "../utils/sendNotification.js";
+import { notifySellerShipRequired } from "../utils/sendNotification.js";
 import { formatMoney } from "../utils/formatMoney.js";
 
 /** Snapshot frozen on Order.feeBreakdown (includes planId from planEnforcement). */
@@ -91,9 +88,10 @@ export async function buildServerSideOrderItems(
       );
     }
     if (product.stock < item.quantity) {
-      throw Object.assign(new Error(`Insufficient stock for ${product.name}`), {
-        statusCode: 400,
-      });
+      throw Object.assign(
+        new Error(`Insufficient stock for ${product.name}`),
+        { statusCode: 400 }
+      );
     }
 
     const sellerId = product.seller.toString();
@@ -192,8 +190,6 @@ export async function createPendingOrders(params: {
       String(sellerItems[0]?.currency || "").trim().toUpperCase() ||
       currencyForRegion(region);
 
-    // Dynamic plan fee — Free 8%, Dominant 5%, Business Plus 3.5%, Global Reach 2%
-    // Shipping excluded from fee base inside feeBreakdownForSellerOrder
     const feeBreakdown = await feeBreakdownForSellerOrder(
       sellerId,
       subtotal,
@@ -366,7 +362,6 @@ export async function failPaymentAndReleaseStock(
 /**
  * Initialize payment for an order.
  * provider: "paystack" | "stripe" (default paystack)
- * Uses frozen feeBreakdown from order (plan rate locked at createPendingOrders).
  */
 export async function initializePaymentForOrder(params: {
   orderId: string;
@@ -491,7 +486,6 @@ export async function initializePaymentForOrder(params: {
     await payment.save();
   }
 
-  // ── Stripe path ──
   if (provider === "stripe") {
     const intent = await createPaymentIntent({
       amountMajor: amount,
@@ -559,7 +553,6 @@ export async function initializePaymentForOrder(params: {
     };
   }
 
-  // ── Paystack path ──
   const callbackUrl =
     params.callbackUrl || process.env.PAYSTACK_CALLBACK_URL || undefined;
 
@@ -634,7 +627,6 @@ export async function initializePaymentForOrder(params: {
 
 /**
  * Verify by Plazore reference.
- * Routes to Stripe PaymentIntent retrieve or Paystack verifyTransaction.
  */
 export async function verifyPaymentByReference(
   reference: string,
@@ -652,7 +644,6 @@ export async function verifyPaymentByReference(
 
   const provider = normalizeProvider(payment.provider);
 
-  // ── Stripe verify ──
   if (provider === "stripe") {
     if (!isStripeConfigured()) throw new StripeNotConfiguredError();
 
@@ -756,7 +747,6 @@ export async function verifyPaymentByReference(
     return { payment, order, alreadyVerified: false };
   }
 
-  // ── Paystack verify ──
   if (!isPaystackConfigured()) {
     throw new PaystackNotConfiguredError();
   }
@@ -819,7 +809,7 @@ export async function verifyPaymentByReference(
 
 /**
  * Shared success path for both providers.
- * Lands order in PAYMENT_PROTECTED (Plazore escrow hold).
+ * Indoor + push + email to seller via notifySellerShipRequired (single email).
  */
 async function markPaymentSuccess(
   payment: any,
@@ -910,23 +900,13 @@ async function markPaymentSuccess(
       payment.currency || order.currency
     );
 
-    // Critical: seller must ship (indoor + native)
+    // Single channel fan-out: indoor + push + email (alsoEmailSeller inside helper)
     await notifySellerShipRequired({
       sellerId: order.seller.toString(),
       orderId: order._id.toString(),
       orderNumber: order.orderNumber,
       productName,
-    }).catch(() => {});
-
-    await sendNotification({
-      userId: order.seller.toString(),
-      type: "new_order",
-      title: "Payment confirmed — ship now",
-      message: `Paid ${amountLabel} for ${order.orderNumber}. Ship this order as soon as you can.`,
-      orderId: order._id.toString(),
-      orderNumber: order.orderNumber,
-      productName,
-      link: `/seller/orders/${order._id}`,
+      amountLabel,
     }).catch(() => {});
   }
 
@@ -971,9 +951,6 @@ export async function handleChargeSuccessWebhook(
     return { ok: false, error: "Missing reference" };
   }
 
-  // Seller plan payments are handled separately in paymentController
-  // via tryActivateSubscriptionFromPaystackCharge (metadata.type === seller_subscription).
-  // Skip order verify if this charge is a subscription payment.
   const meta = payload?.data?.metadata || {};
   if (String(meta.type || "") === "seller_subscription") {
     await PaymentEvent.updateOne(
@@ -1009,8 +986,7 @@ export async function handleChargeSuccessWebhook(
 }
 
 /**
- * Stripe payment_intent.succeeded webhook helper for marketplace orders.
- * Looks up Payment by stripePaymentIntentId or plazore_reference metadata.
+ * Stripe payment_intent.succeeded helper for marketplace orders.
  */
 export async function handleStripePaymentIntentSucceeded(
   eventId: string,
@@ -1049,7 +1025,6 @@ export async function handleStripePaymentIntentSucceeded(
     return { ok: false, error: "Invalid signature" };
   }
 
-  // Seller subscriptions handled in stripeWebhookController
   if (String(intent?.metadata?.type || "") === "seller_subscription") {
     await PaymentEvent.updateOne(
       { eventId },

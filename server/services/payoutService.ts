@@ -1,3 +1,11 @@
+/**
+ * Plazore — seller payout service.
+ *
+ * Success → notifySellerPaymentReleased (indoor + push + email).
+ * Failure / incomplete bank → notifySellerPayoutFailed (indoor + push + email).
+ * Notifications never block the payout transaction path.
+ */
+
 import crypto from "crypto";
 import Order from "../models/Order.js";
 import User from "../models/User.js";
@@ -20,8 +28,9 @@ import { writePaymentAudit } from "../utils/paymentAudit.js";
 import {
   sendNotification,
   notifySellerPaymentReleased,
+  notifySellerPayoutFailed,
 } from "../utils/sendNotification.js";
-import { formatMoney, moneyFromOrder } from "../utils/formatMoney.js";
+import { formatMoney } from "../utils/formatMoney.js";
 
 function generatePayoutRef(): string {
   return `PLZPO_${Date.now().toString(36).toUpperCase()}_${crypto
@@ -40,8 +49,9 @@ export async function markDeliveryConfirmed(
   actorId?: string
 ) {
   const order = await Order.findById(orderId);
-  if (!order)
+  if (!order) {
     throw Object.assign(new Error("Order not found"), { statusCode: 404 });
+  }
 
   if (order.orderStatus !== "Delivered") {
     throw Object.assign(new Error("Order is not in Delivered state"), {
@@ -54,10 +64,9 @@ export async function markDeliveryConfirmed(
     return { order, already: true };
   }
   if (conf.status === "issue_reported") {
-    throw Object.assign(
-      new Error("Active delivery issue — cannot confirm"),
-      { statusCode: 400 }
-    );
+    throw Object.assign(new Error("Active delivery issue — cannot confirm"), {
+      statusCode: 400,
+    });
   }
   if ((order as any).paymentLifecycle === "DISPUTED") {
     throw Object.assign(new Error("Order is disputed"), { statusCode: 400 });
@@ -102,6 +111,7 @@ export async function markDeliveryConfirmed(
     message: `Delivery confirmed for ${order.orderNumber}. Payout will be processed shortly.`,
     orderId: order._id.toString(),
     orderNumber: order.orderNumber,
+    link: `/seller/orders/${order._id}`,
   }).catch(() => {});
 
   return { order, already: false };
@@ -118,8 +128,9 @@ export async function processSellerPayout(
   opts?: { triggeredBy?: "system" | "admin" | "manual"; adminId?: string }
 ) {
   const order = await Order.findById(orderId);
-  if (!order)
+  if (!order) {
     throw Object.assign(new Error("Order not found"), { statusCode: 404 });
+  }
 
   if (order.paymentStatus !== "paid") {
     throw Object.assign(new Error("Order is not paid"), { statusCode: 400 });
@@ -153,8 +164,9 @@ export async function processSellerPayout(
   }
 
   const seller = await User.findById(order.seller);
-  if (!seller)
+  if (!seller) {
     throw Object.assign(new Error("Seller not found"), { statusCode: 404 });
+  }
 
   const payment = await Payment.findOne({ order: order._id });
   if (!payment) {
@@ -175,9 +187,10 @@ export async function processSellerPayout(
     payment.currency ||
     currencyForRegion(String((order as any).region || "NG"));
 
+  const amountLabel = formatMoney(fees.sellerPayoutAmount, currency);
   const reference = generatePayoutRef();
 
-  // ── Stripe-paid orders → real Connect transfer ──
+  // ── Stripe-paid orders → Connect transfer ──
   if (paymentProvider === "stripe") {
     if (!isStripeConfigured()) {
       throw Object.assign(
@@ -194,7 +207,6 @@ export async function processSellerPayout(
       null;
 
     if (!stripeAccountId) {
-      // Queue until seller completes Connect onboarding
       let payoutDoc = await Payout.findOne({ order: order._id });
       const note =
         "Seller has no Stripe Connect account (acct_…). Complete Connect onboarding, then retry.";
@@ -260,6 +272,15 @@ export async function processSellerPayout(
         meta: { provider: "stripe", note },
       });
 
+      // Inform seller — Connect still required
+      await notifySellerPayoutFailed({
+        sellerId: order.seller.toString(),
+        orderId: order._id.toString(),
+        orderNumber: String(order.orderNumber || ""),
+        reason: note,
+        amountLabel,
+      }).catch(() => {});
+
       return {
         payout: payoutDoc,
         order,
@@ -269,7 +290,6 @@ export async function processSellerPayout(
       };
     }
 
-    // Create payout doc then transfer
     let payoutDoc = await Payout.findOne({ order: order._id });
     if (!payoutDoc) {
       payoutDoc = await Payout.create({
@@ -355,8 +375,7 @@ export async function processSellerPayout(
         meta: { provider: "stripe", transferId: transfer.transferId },
       });
 
-      // Stripe transfers are typically immediate; mark success optimistically
-      // Webhook transfer.paid will also call markPayoutSuccess (idempotent)
+      // Optimistic success; transfer.paid webhook also calls markPayoutSuccess (idempotent)
       await markPayoutSuccess(reference, {
         transferId: transfer.transferId,
         source: "stripe_transfer_create",
@@ -387,6 +406,14 @@ export async function processSellerPayout(
         meta: { provider: "stripe" },
       });
 
+      await notifySellerPayoutFailed({
+        sellerId: order.seller.toString(),
+        orderId: order._id.toString(),
+        orderNumber: String(order.orderNumber || ""),
+        reason: payoutDoc.failureReason,
+        amountLabel,
+      }).catch(() => {});
+
       throw err;
     }
   }
@@ -394,12 +421,22 @@ export async function processSellerPayout(
   // ── Paystack path ──
   const bank = (seller as any).payout || {};
   if (!bank.accountNumber || !bank.bankName || !bank.accountName) {
+    const reason = "Seller bank details incomplete";
     (order as any).payout = {
       ...(order as any).payout,
       status: "failed",
-      blockedReason: "Seller bank details incomplete",
+      blockedReason: reason,
     };
     await order.save();
+
+    await notifySellerPayoutFailed({
+      sellerId: order.seller.toString(),
+      orderId: order._id.toString(),
+      orderNumber: String(order.orderNumber || ""),
+      reason,
+      amountLabel,
+    }).catch(() => {});
+
     throw Object.assign(
       new Error("Seller has not completed payout bank details"),
       { statusCode: 400 }
@@ -416,12 +453,17 @@ export async function processSellerPayout(
   const bankCode =
     (bank as any).bankCode || process.env.PAYSTACK_DEFAULT_BANK_CODE;
   if (!bankCode) {
-    throw Object.assign(
-      new Error(
-        "Seller bank code missing. Add bankCode to seller payout profile or set PAYSTACK_DEFAULT_BANK_CODE for testing."
-      ),
-      { statusCode: 400 }
-    );
+    const reason =
+      "Seller bank code missing. Add bankCode to seller payout profile or set PAYSTACK_DEFAULT_BANK_CODE for testing.";
+    await notifySellerPayoutFailed({
+      sellerId: order.seller.toString(),
+      orderId: order._id.toString(),
+      orderNumber: String(order.orderNumber || ""),
+      reason,
+      amountLabel,
+    }).catch(() => {});
+
+    throw Object.assign(new Error(reason), { statusCode: 400 });
   }
 
   let recipientCode = (seller as any).paystackRecipientCode;
@@ -541,11 +583,19 @@ export async function processSellerPayout(
       reference,
     });
 
+    await notifySellerPayoutFailed({
+      sellerId: order.seller.toString(),
+      orderId: order._id.toString(),
+      orderNumber: String(order.orderNumber || ""),
+      reason: payoutDoc.failureReason,
+      amountLabel,
+    }).catch(() => {});
+
     throw err;
   }
 }
 
-/** Called from transfer.success webhook (Paystack) or transfer.paid (Stripe) */
+/** Called from transfer.success (Paystack) or transfer.paid (Stripe). Idempotent. */
 export async function markPayoutSuccess(reference: string, payload?: any) {
   const payout = await Payout.findOne({ reference });
   if (!payout) return { ok: false, error: "Payout not found" };
