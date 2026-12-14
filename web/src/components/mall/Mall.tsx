@@ -31,7 +31,6 @@ const API =
   process.env.NEXT_PUBLIC_API_URL || "https://plazore-api.onrender.com/api";
 const PENDING_KEY = "plazore_pending_action";
 
-/** Global hard lock: same product cannot be added twice within this window */
 const ADD_COOLDOWN_MS = 900;
 const recentAdds = new Map<string, number>();
 
@@ -82,9 +81,8 @@ type SplitRooms = {
 };
 
 const RAIL_CLASS =
-  "flex gap-2 overflow-x-auto overscroll-x-contain px-4 pb-2 sm:gap-3 sm:px-6 md:px-10 lg:px-16 [scrollbar-width:none] [-webkit-overflow-scrolling:touch] [&::-webkit-scrollbar]:hidden";
+  "flex gap-2 overflow-x-auto overscroll-x-contain scroll-smooth px-4 pb-2 sm:gap-3 sm:px-6 md:px-10 lg:px-16 [scrollbar-width:none] [-webkit-overflow-scrolling:touch] [&::-webkit-scrollbar]:hidden";
 
-/** Shared cart badge — same on desktop + mobile */
 function CartBadge({ n }: { n: number }) {
   if (n <= 0) return null;
   return (
@@ -203,9 +201,6 @@ function stashPendingAdd(productId: string) {
   }
 }
 
-/* ─────────────────────────────────────────────────────────────
-   Soft, dense, realistic starfield (Room 3)
-───────────────────────────────────────────────────────────── */
 function Starfield() {
   const stars = useMemo(() => {
     const out: {
@@ -218,7 +213,6 @@ function Starfield() {
       glow: number;
     }[] = [];
 
-    // Better pseudo-random using different primes
     for (let i = 0; i < 280; i++) {
       const seed = (i * 16807 + 12345) % 2147483647;
       const r1 = (seed % 10000) / 10000;
@@ -227,19 +221,18 @@ function Starfield() {
       const r4 = ((seed * 13) % 10000) / 10000;
       const r5 = ((seed * 17) % 10000) / 10000;
 
-      // Size distribution: mostly tiny, few medium, rare larger
       let size = 0.8;
-      if (r3 > 0.92) size = 2.1 + r4 * 1.1;      // rare bright
-      else if (r3 > 0.78) size = 1.4 + r4 * 0.6; // medium
-      else size = 0.7 + r4 * 0.7;                 // tiny majority
+      if (r3 > 0.92) size = 2.1 + r4 * 1.1;
+      else if (r3 > 0.78) size = 1.4 + r4 * 0.6;
+      else size = 0.7 + r4 * 0.7;
 
       out.push({
         left: `${r1 * 100}%`,
         top: `${r2 * 100}%`,
         size,
-        delay: r5 * 6,                    // 0–6s
-        dur: 2.8 + r3 * 4.2,              // 2.8–7s (natural variation)
-        baseOpacity: 0.18 + r4 * 0.35,    // different brightness
+        delay: r5 * 6,
+        dur: 2.8 + r3 * 4.2,
+        baseOpacity: 0.18 + r4 * 0.35,
         glow: size > 1.6 ? 4 + r5 * 5 : 1.5 + r5 * 2.5,
       });
     }
@@ -289,9 +282,6 @@ function Starfield() {
   );
 }
 
-/* ─────────────────────────────────────────────────────────────
-   Cinematic video background (now used by Room 4)
-───────────────────────────────────────────────────────────── */
 function RoomVideoBackground() {
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -351,9 +341,6 @@ function RoomVideoBackground() {
   );
 }
 
-/* ─────────────────────────────────────────────────────────────
-   Mall Chrome (header)
-───────────────────────────────────────────────────────────── */
 function MallChrome({
   progress,
   bagN,
@@ -432,9 +419,8 @@ function MallChrome({
 
   return (
     <>
-      {/* Desktop header */}
       <header
-        className={`fixed inset-x-0 top-0 z-50 hidden h-14 items-center justify-between px-5 transition-colors duration-300 md:flex lg:h-16 lg:px-10 ${
+        className={`fixed inset-x-0 top-0 z-50 hidden h-14 items-center justify-between px-5 transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] md:flex lg:h-16 lg:px-10 ${
           solid ? "bg-[#090B0F]/85 backdrop-blur-xl" : "bg-transparent"
         }`}
         style={{
@@ -462,44 +448,36 @@ function MallChrome({
           </Link>
           <Link
             href="/browse"
-            className="text-[10px] font-semibold tracking-[0.2em] uppercase text-white/55 transition hover:text-text lg:text-[11px]"
+            className="text-[10px] font-semibold tracking-[0.2em] uppercase text-white/55 transition duration-300 hover:text-text lg:text-[11px]"
           >
             Browse
           </Link>
 
           <Link
             href="/lounge"
-            className="group relative inline-flex items-center gap-2 overflow-hidden border border-white/15 px-3 py-1.5 text-[10px] font-extrabold tracking-[0.22em] uppercase text-white transition duration-200 hover:brightness-110 active:translate-y-[1px] lg:gap-2.5 lg:px-4 lg:py-2 lg:text-[11px]"
+            className="group relative inline-flex items-center gap-2 overflow-hidden px-3.5 py-1.5 text-[10px] font-extrabold tracking-[0.22em] uppercase text-[#041412] transition duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:brightness-105 hover:shadow-[0_10px_28px_rgba(0,229,117,0.28)] active:translate-y-px lg:gap-2.5 lg:px-4 lg:py-2 lg:text-[11px]"
             style={{
               background:
-                "linear-gradient(135deg, #00E575 0%, #0ECF7A 38%, #2B6DE8 72%, #3B82F6 100%)",
+                "linear-gradient(105deg, #7CFFC4 0%, #00E575 38%, #2EE0A0 62%, #7EB6FF 100%)",
               boxShadow:
-                "0 1px 0 rgba(255,255,255,0.35) inset, 0 -2px 0 rgba(0,0,0,0.28) inset, 0 6px 18px rgba(59,130,246,0.28), 0 2px 0 rgba(0,0,0,0.35)",
+                "0 1px 0 rgba(255,255,255,0.55) inset, 0 6px 16px rgba(0,229,117,0.22)",
             }}
           >
             <span
               aria-hidden
-              className="pointer-events-none absolute inset-x-0 top-0 h-[45%] bg-gradient-to-b from-white/25 to-transparent"
-            />
-            <span
-              aria-hidden
-              className="pointer-events-none absolute left-0 top-0 h-full w-[3px] bg-[#00E575]"
-            />
-            <span
-              aria-hidden
-              className="pointer-events-none absolute right-0 top-0 h-full w-[3px] bg-[#3B82F6]"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/35 to-transparent"
             />
             <span className="relative">Lounge</span>
             <span className="relative flex h-1.5 w-1.5 shrink-0">
-              <span className="absolute inline-flex h-full w-full animate-ping bg-white/80 opacity-45" />
-              <span className="relative inline-flex h-1.5 w-1.5 bg-white shadow-[0_0_8px_rgba(255,255,255,0.8)]" />
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#041412]/50 opacity-50" />
+              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#041412]" />
             </span>
           </Link>
 
           <button
             type="button"
             onClick={() => setPrompt("wishlist")}
-            className="text-[10px] font-semibold tracking-[0.2em] uppercase text-white/55 transition hover:text-text lg:text-[11px]"
+            className="text-[10px] font-semibold tracking-[0.2em] uppercase text-white/55 transition duration-300 hover:text-text lg:text-[11px]"
           >
             Wishlist
           </button>
@@ -563,9 +541,8 @@ function MallChrome({
         </div>
       </header>
 
-      {/* Mobile header */}
       <header
-        className={`fixed inset-x-0 top-0 z-50 flex h-12 items-center justify-between px-2.5 transition-colors duration-300 sm:h-14 sm:px-3.5 md:hidden ${
+        className={`fixed inset-x-0 top-0 z-50 flex h-12 items-center justify-between px-2.5 transition-colors duration-500 sm:h-14 sm:px-3.5 md:hidden ${
           solid ? "bg-[#090B0F]/90 backdrop-blur-xl" : "bg-transparent"
         }`}
       >
@@ -656,9 +633,6 @@ function MallChrome({
   );
 }
 
-/* ─────────────────────────────────────────────────────────────
-   ROOM 3 — THE SIGNAL  (now uses Starfield background)
-───────────────────────────────────────────────────────────── */
 function RoomThreeStage({ products }: { products: Product[] }) {
   const router = useRouter();
   const { isSignedIn, isLoaded } = useAuth();
@@ -702,7 +676,7 @@ function RoomThreeStage({ products }: { products: Product[] }) {
             goTo(currentRef.current + 1);
           }, 5400);
         }
-      }, 900);
+      }, 800);
     },
     [products.length, clearAuto],
   );
@@ -774,13 +748,11 @@ function RoomThreeStage({ products }: { products: Product[] }) {
 
   return (
     <div className="relative w-full overflow-hidden">
-      {/* Starfield background (moved from Room 4) */}
-      {/* Starfield background */}
-<div className="pointer-events-none absolute inset-0 z-0">
-  <Starfield />
-  <div className="absolute inset-0 bg-gradient-to-b from-[#05060A]/40 via-[#05060A]/15 to-[#05060A]/75" />
-  <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_20%,rgba(5,6,10,0.55)_100%)]" />
-</div>
+      <div className="pointer-events-none absolute inset-0 z-0">
+        <Starfield />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#05060A]/40 via-[#05060A]/15 to-[#05060A]/75" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_20%,rgba(5,6,10,0.55)_100%)]" />
+      </div>
 
       <div className="relative z-10 mx-auto flex w-full max-w-[1100px] flex-col items-center px-4 py-12 sm:px-6 sm:py-16 md:py-20 lg:px-10">
         <div className="mb-8 text-center sm:mb-10">
@@ -797,7 +769,7 @@ function RoomThreeStage({ products }: { products: Product[] }) {
             {products.map((p, i) => (
               <div
                 key={p._id}
-                className="absolute inset-0 transition-opacity duration-[900ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+                className="absolute inset-0 transition-opacity duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
                 style={{
                   opacity: i === current ? 1 : 0,
                   pointerEvents: i === current ? "auto" : "none",
@@ -814,8 +786,8 @@ function RoomThreeStage({ products }: { products: Product[] }) {
                         transform: i === current ? "scale(1.045)" : "scale(1)",
                         transition:
                           i === current
-                            ? "transform 5.4s linear"
-                            : "transform 0s",
+                            ? "transform 5.4s cubic-bezier(0.22, 1, 0.36, 1)"
+                            : "none",
                         willChange: "transform",
                       }}
                       draggable={false}
@@ -856,7 +828,7 @@ function RoomThreeStage({ products }: { products: Product[] }) {
               onClick={handleAddToCart}
               disabled={adding}
               aria-label="Add to cart"
-              className={`absolute bottom-3 right-3 z-20 flex h-10 w-10 items-center justify-center bg-white text-[#0a0c10] shadow-[0_4px_20px_rgba(0,0,0,0.35)] transition active:scale-95 sm:bottom-4 sm:right-4 sm:h-11 sm:w-11 ${
+              className={`absolute bottom-3 right-3 z-20 flex h-10 w-10 items-center justify-center bg-white text-[#0a0c10] shadow-[0_4px_20px_rgba(0,0,0,0.35)] transition duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 sm:bottom-4 sm:right-4 sm:h-11 sm:w-11 ${
                 adding
                   ? "pointer-events-none scale-95 opacity-70"
                   : "hover:scale-105"
@@ -876,7 +848,7 @@ function RoomThreeStage({ products }: { products: Product[] }) {
                   key={i}
                   type="button"
                   onClick={() => goTo(i)}
-                  className={`h-1.5 transition-all duration-300 ${
+                  className={`h-1.5 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                     i === current
                       ? "w-[20px] bg-white/90"
                       : "w-1.5 bg-white/25 hover:bg-white/40"
@@ -892,9 +864,6 @@ function RoomThreeStage({ products }: { products: Product[] }) {
   );
 }
 
-/* ─────────────────────────────────────────────────────────────
-   Main Mall
-───────────────────────────────────────────────────────────── */
 function MallInner({
   products: initialProducts,
   rooms: initialRooms,
@@ -1034,7 +1003,19 @@ function MallInner({
 
     let cancelled = false;
 
-    const parseCount = (json: any): number => {
+    const parseCount = (json: {
+      data?: {
+        count?: number;
+        unreadCount?: number;
+        unread?: number;
+        totalUnread?: number;
+        notifications?: unknown[];
+        items?: unknown[];
+      };
+      unreadCount?: number;
+      count?: number;
+      notifications?: unknown[];
+    }): number => {
       const direct = Number(
         json?.data?.count ??
           json?.data?.unreadCount ??
@@ -1046,19 +1027,26 @@ function MallInner({
       );
       if (Number.isFinite(direct) && direct >= 0) return Math.floor(direct);
 
-      const list = Array.isArray(json?.data)
-        ? json.data
-        : Array.isArray(json?.data?.notifications)
-          ? json.data.notifications
-          : Array.isArray(json?.notifications)
-            ? json.notifications
-            : Array.isArray(json?.data?.items)
-              ? json.data.items
-              : [];
+      const list = (
+        Array.isArray(json?.data)
+          ? json.data
+          : Array.isArray(json?.data?.notifications)
+            ? json.data.notifications
+            : Array.isArray(json?.notifications)
+              ? json.notifications
+              : Array.isArray(json?.data?.items)
+                ? json.data.items
+                : []
+      ) as Array<{
+        read?: boolean;
+        isRead?: boolean;
+        unread?: boolean;
+        readAt?: string | null;
+      }>;
 
       if (!list.length) return 0;
       return list.filter(
-        (n: any) =>
+        (n) =>
           n &&
           (n.read === false ||
             n.isRead === false ||
@@ -1181,16 +1169,16 @@ function MallInner({
       <HeroStage slides={heroSlides} onEnterShowroom={enterShowroom} />
 
       <div
-        className={`fixed right-3 top-1/2 z-40 hidden -translate-y-1/2 flex-col gap-2.5 md:flex lg:right-4 ${
+        className={`fixed right-3 top-1/2 z-40 hidden -translate-y-1/2 flex-col gap-2.5 transition-opacity duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] md:flex lg:right-4 ${
           roomNavOn ? "opacity-100" : "pointer-events-none opacity-0"
-        } transition-opacity duration-300`}
+        }`}
       >
         {Array.from({ length: roomCount }, (_, i) => i + 1).map((n) => (
           <button
             key={n}
             type="button"
             onClick={() => goRoom(n)}
-            className={`h-2 transition-all ${
+            className={`h-2 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               activeRoom === n
                 ? "w-7 bg-[#00E575]"
                 : "w-2 bg-white/30 hover:bg-white/50"
@@ -1201,9 +1189,9 @@ function MallInner({
       </div>
 
       <div
-        className={`fixed inset-x-0 z-40 flex justify-center px-4 md:hidden ${
+        className={`fixed inset-x-0 z-40 flex justify-center px-4 transition-opacity duration-500 md:hidden ${
           roomNavOn ? "opacity-100" : "pointer-events-none opacity-0"
-        } transition-opacity duration-300`}
+        }`}
         style={{
           bottom: "max(1rem, env(safe-area-inset-bottom, 0px))",
         }}
@@ -1214,7 +1202,7 @@ function MallInner({
               key={n}
               type="button"
               onClick={() => goRoom(n)}
-              className={`min-w-[32px] px-2 py-1.5 text-[10px] font-bold tracking-wide sm:min-w-[36px] sm:px-2.5 ${
+              className={`min-w-[32px] px-2 py-1.5 text-[10px] font-bold tracking-wide transition-colors duration-300 sm:min-w-[36px] sm:px-2.5 ${
                 activeRoom === n ? "bg-white text-[#090B0F]" : "text-white/50"
               }`}
             >
@@ -1356,7 +1344,6 @@ function MallInner({
                 }}
                 className="relative overflow-hidden bg-[#05060A] px-0 py-12 sm:py-16 md:py-20"
               >
-                {/* Video background (moved from Room 3) */}
                 <RoomVideoBackground />
 
                 <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-white/[0.06]" />
@@ -1369,7 +1356,7 @@ function MallInner({
                     {rooms.titles.four[1]}
                   </p>
                   <p className="mt-2 max-w-md text-[13px] leading-relaxed text-white/50 sm:text-sm">
-                    A closer look at what&apos;s moving around you.
+                    A closer look at what's moving around you.
                   </p>
                 </div>
 

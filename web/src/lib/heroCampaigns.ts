@@ -10,12 +10,13 @@ export type HeroSlide = {
 export const HERO_SLIDES: HeroSlide[] = [
   {
     id: "welcome",
-  image: "/hero/welcome.jpg",
-  kicker: "PLAZORE",
-  headline: "Shopping and Earning evolved.",
-  subheadline: "Explore the Plazore Showroom — products, sellers, and discoveries worth seeing.",
-  ctaLabel: "Explore the Showroom",
-},
+    image: "/hero/welcome.jpg",
+    kicker: "PLAZORE",
+    headline: "Shopping and Earning evolved.",
+    subheadline:
+      "Explore the Plazore Showroom — products, sellers, and discoveries worth seeing.",
+    ctaLabel: "Explore the Showroom",
+  },
   {
     id: "summer",
     image: "/hero/summer-poster.jpg",
@@ -29,7 +30,8 @@ export const HERO_SLIDES: HeroSlide[] = [
     image: "/hero/featured-seller.jpg",
     kicker: "MAKERS",
     headline: "Stores worth lingering in",
-    subheadline: "Independent storefronts built with care — open them, stay a while.",
+    subheadline:
+      "Independent storefronts built with care — open them, stay a while.",
     ctaLabel: "Visit makers",
   },
   {
