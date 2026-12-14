@@ -371,6 +371,19 @@ const PRODUCT_GRID =
   "lg:grid-cols-4 lg:gap-x-8 lg:gap-y-11 " +
   "xl:grid-cols-5 xl:gap-x-9 xl:gap-y-12";
 
+/** Same icon as Mall mobile nav */
+function CustomBarIcon({ className = "" }: { className?: string }) {
+  return (
+    <span
+      className={`flex w-[22px] flex-col items-start gap-[5.5px] ${className}`}
+    >
+      <span className="block h-[2.6px] w-[22px] bg-current" />
+      <span className="block h-[2.6px] w-[15px] bg-current" />
+      <span className="block h-[2.6px] w-[22px] bg-current" />
+    </span>
+  );
+}
+
 /** Room 2 cell pattern: space between cards, card still full-showing */
 const ProductCell = memo(function ProductCell({
   product,
