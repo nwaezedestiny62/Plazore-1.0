@@ -1478,11 +1478,12 @@ function BrowseInner() {
       <header className="sticky top-0 z-40 bg-bg/90 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-3 sm:h-16 sm:px-4">
           <Link
-            href="/lounge"
-            className="text-[10px] font-semibold tracking-[0.2em] uppercase text-white/55 transition duration-300 hover:text-white sm:text-[11px]"
-          >
-            Lounge
-          </Link>
+  href="/lounge"
+  className="flex h-10 w-10 items-center justify-center text-white/90 transition hover:text-white"
+  aria-label="Open Lounge"
+>
+  <CustomBarIcon />
+</Link>
           <Link href="/" className="flex shrink-0 items-center">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
