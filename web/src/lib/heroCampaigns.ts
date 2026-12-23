@@ -12,43 +12,41 @@ export const HERO_SLIDES: HeroSlide[] = [
     id: "welcome",
     image: "/hero/welcome.jpg",
     kicker: "PLAZORE",
-    headline: "Shopping and Earning evolved.",
-    subheadline:
-      "Explore the Plazore Showroom — products, sellers, and discoveries worth seeing.",
-    ctaLabel: "Explore the Showroom",
+    headline: "There's More to Shopping.",
+    subheadline: "Discover products, explore businesses, make smarter buying decisions, and experience a digital mall built to take commerce further.",
+    ctaLabel: "Explore the Showroom"
   },
   {
     id: "summer",
     image: "/hero/summer-poster.jpg",
-    kicker: "SEASON",
-    headline: "Light, considered",
-    subheadline: "Warm tones and calm silhouettes for unhurried days.",
-    ctaLabel: "Browse the edit",
+    kicker: "DISCOVERY",
+    headline: "Look Beyond the Usual.",
+    subheadline: "You might come looking for one thing and leave with something even better. Explore products and discoveries across Plazore.",
+    ctaLabel: "Start Discovering"
   },
   {
     id: "featured-seller",
     image: "/hero/featured-seller.jpg",
-    kicker: "MAKERS",
-    headline: "Stores worth lingering in",
-    subheadline:
-      "Independent storefronts built with care — open them, stay a while.",
-    ctaLabel: "Visit makers",
+    kicker: "FOR BUSINESSES",
+    headline: "Your Business. More Eyes.",
+    subheadline: "Give your products another place to be discovered. Connect with potential customers and grow your business presence on Plazore.",
+    ctaLabel: "Explore Sellers"
   },
   {
     id: "christmas",
     image: "/hero/christmas-poster.jpg",
-    kicker: "GIFTS",
-    headline: "Chosen, not rushed",
-    subheadline: "Thoughtful pieces for the people who matter.",
-    ctaLabel: "Explore gifts",
+    kicker: "PLAZORE AI",
+    headline: "Know Before You Buy.",
+    subheadline: "Seeing a product is one thing. Understanding what you're considering is another. Make more informed purchasing decisions with Plazore AI.",
+    ctaLabel: "Discover Plazore AI"
   },
   {
     id: "new-arrivals",
     image: "/hero/new-arrivals.jpg",
-    kicker: "ARRIVALS",
-    headline: "Just placed",
-    subheadline: "New work on the floor. Same calm pace.",
-    ctaLabel: "See what's new",
+    kicker: "THE EXPERIENCE",
+    headline: "Found It. Now What?",
+    subheadline: "Move from discovering products to making purchases and following your order through delivery. Commerce, connected from start to finish.",
+    ctaLabel: "Experience Plazore"
   },
 ];
 
