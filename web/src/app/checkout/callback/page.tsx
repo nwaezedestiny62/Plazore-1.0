@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useAuth } from "@clerk/nextjs";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { clearCart } from "@/lib/cart";
 
@@ -11,28 +11,69 @@ const BASE =
 
 type Phase = "checking" | "paid" | "failed";
 
+type Saved = {
+  orderId: string | null;
+  orderNumber: string | null;
+  message: string;
+};
+
+function storageKey(reference: string) {
+  return `plazore_cb_paid_${reference}`;
+}
+
+function readSaved(reference: string): Saved | null {
+  if (!reference || typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(storageKey(reference));
+    if (!raw) return null;
+    return JSON.parse(raw) as Saved;
+  } catch {
+    return null;
+  }
+}
+
+function writeSaved(reference: string, saved: Saved) {
+  try {
+    sessionStorage.setItem(storageKey(reference), JSON.stringify(saved));
+  } catch {
+    /* ignore */
+  }
+}
+
 function CallbackInner() {
   const params = useSearchParams();
   const { getToken, isLoaded, isSignedIn } = useAuth();
+  const reference = params.get("reference") || params.get("trxref") || "";
+
   const [phase, setPhase] = useState<Phase>("checking");
-  const [message, setMessage] = useState("Holding the floor while we confirm.");
+  const [seenBefore, setSeenBefore] = useState(false);
+  const [message, setMessage] = useState("The floor is quiet. Confirming the payment.");
   const [orderId, setOrderId] = useState<string | null>(null);
   const [orderNumber, setOrderNumber] = useState<string | null>(null);
 
+  useLayoutEffect(() => {
+    const saved = readSaved(reference);
+    if (!saved) return;
+    setSeenBefore(true);
+    setPhase("paid");
+    setMessage(saved.message);
+    setOrderId(saved.orderId);
+    setOrderNumber(saved.orderNumber);
+  }, [reference]);
+
   useEffect(() => {
-    if (!isLoaded) return;
-
-    const reference = params.get("reference") || params.get("trxref") || "";
-
-    if (!reference) {
-      setPhase("failed");
-      setMessage("Paystack did not return a payment reference.");
+    if (!isLoaded || !reference) {
+      if (isLoaded && !reference && !seenBefore) {
+        setPhase("failed");
+        setMessage("Paystack did not return a payment reference.");
+      }
       return;
     }
-
     if (!isSignedIn) {
-      setPhase("failed");
-      setMessage("Sign in again so this payment can be attached to your order.");
+      if (!seenBefore) {
+        setPhase("failed");
+        setMessage("Sign in again so this payment can be attached to your order.");
+      }
       return;
     }
 
@@ -63,10 +104,12 @@ function CallbackInner() {
             data.status === "success");
 
         if (!paid) {
-          setPhase("failed");
-          setMessage(
-            body.message || "This payment was not completed. The order is not paid."
-          );
+          if (!readSaved(reference)) {
+            setPhase("failed");
+            setMessage(
+              body.message || "This payment was not completed. The order is not paid."
+            );
+          }
           return;
         }
 
@@ -76,12 +119,18 @@ function CallbackInner() {
           /* ignore */
         }
 
-        setOrderId(data.orderId ? String(data.orderId) : null);
-        setOrderNumber(data.orderNumber ? String(data.orderNumber) : null);
+        const next: Saved = {
+          orderId: data.orderId ? String(data.orderId) : null,
+          orderNumber: data.orderNumber ? String(data.orderNumber) : null,
+          message: "The payment landed. Your order is now with the seller.",
+        };
+        writeSaved(reference, next);
+        setOrderId(next.orderId);
+        setOrderNumber(next.orderNumber);
+        setMessage(next.message);
         setPhase("paid");
-        setMessage("The payment landed. Your order is now with the seller.");
       } catch (err: any) {
-        if (cancelled) return;
+        if (cancelled || readSaved(reference)) return;
         setPhase("failed");
         setMessage(err?.message || "We could not confirm this payment.");
       }
@@ -90,133 +139,115 @@ function CallbackInner() {
     return () => {
       cancelled = true;
     };
-  }, [isLoaded, isSignedIn, getToken, params]);
+  }, [isLoaded, isSignedIn, getToken, reference, seenBefore]);
 
   const title =
-    phase === "paid"
-      ? "Order placed"
-      : phase === "failed"
-        ? "Not completed"
-        : "Confirming";
+    phase === "paid" ? "Order placed" : phase === "failed" ? "Not completed" : "Confirming";
+  const live = phase === "checking" && !seenBefore;
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-[#090B0F] text-[#F5F7FA]">
+    <main className="relative min-h-screen overflow-hidden bg-[#07090C] text-[#F5F7FA]">
       <style>{`
-        @keyframes plazore-drift {
-          0% { transform: translate3d(-8%, -6%, 0) scale(1); }
-          50% { transform: translate3d(6%, 4%, 0) scale(1.08); }
-          100% { transform: translate3d(-8%, -6%, 0) scale(1); }
+        @keyframes plazore-veil {
+          0% { transform: translate3d(-18%, 0, 0) scaleX(0.72); opacity: 0.35; }
+          50% { transform: translate3d(10%, 0, 0) scaleX(1); opacity: 0.9; }
+          100% { transform: translate3d(-18%, 0, 0) scaleX(0.72); opacity: 0.35; }
         }
-        @keyframes plazore-arc {
-          from { transform: rotate(0deg); }
-          to { transform: rotate(360deg); }
+        @keyframes plazore-sheen {
+          0% { transform: translateX(-120%) skewX(-16deg); opacity: 0; }
+          18% { opacity: 0.9; }
+          55% { opacity: 0.35; }
+          100% { transform: translateX(160%) skewX(-16deg); opacity: 0; }
         }
-        @keyframes plazore-rise {
-          from { opacity: 0; transform: translateY(18px); }
-          to { opacity: 1; transform: translateY(0); }
+        @keyframes plazore-open {
+          0% { clip-path: inset(46% 18% 46% 18%); filter: blur(8px); opacity: 0.2; }
+          100% { clip-path: inset(0 0 0 0); filter: blur(0); opacity: 1; }
         }
-        .plazore-rise { animation: plazore-rise 900ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+        @keyframes plazore-hold {
+          0% { opacity: 0; transform: translateY(22px); }
+          100% { opacity: 1; transform: translateY(0); }
+        }
+        .plazore-stage { animation: plazore-open 1.6s cubic-bezier(0.16, 1, 0.3, 1) both; }
+        .plazore-hold { animation: plazore-hold 1.15s cubic-bezier(0.16, 1, 0.3, 1) both; }
       `}</style>
 
-      <div
-        className="pointer-events-none absolute -left-32 top-[-10%] h-[520px] w-[520px] rounded-full opacity-80 blur-3xl"
-        style={{
-          background:
-            "radial-gradient(circle, rgba(0,229,117,0.28), rgba(20,184,166,0.05) 55%, transparent 70%)",
-          animation: "plazore-drift 18s cubic-bezier(0.45, 0, 0.55, 1) infinite",
-        }}
-      />
-      <div
-        className="pointer-events-none absolute -right-24 bottom-[-12%] h-[560px] w-[560px] rounded-full opacity-80 blur-3xl"
-        style={{
-          background:
-            "radial-gradient(circle, rgba(37,99,235,0.32), rgba(20,184,166,0.06) 50%, transparent 72%)",
-          animation: "plazore-drift 22s cubic-bezier(0.45, 0, 0.55, 1) infinite reverse",
-        }}
-      />
+      <div className="pointer-events-none absolute inset-0">
+        <div
+          className="absolute left-1/2 top-[18%] h-[520px] w-[920px] -translate-x-1/2 rounded-full blur-3xl"
+          style={{
+            background:
+              "radial-gradient(ellipse at center, rgba(0,229,117,0.20), rgba(20,184,166,0.08) 36%, rgba(37,99,235,0.14) 62%, transparent 74%)",
+            animation: live ? "plazore-veil 7.5s cubic-bezier(0.45, 0, 0.55, 1) infinite" : "none",
+            opacity: phase === "failed" ? 0.25 : 1,
+          }}
+        />
+        <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent" />
+        {live ? (
+          <div
+            className="absolute left-0 top-[42%] h-px w-1/2"
+            style={{
+              background:
+                "linear-gradient(90deg, transparent, rgba(0,229,117,0.0), #00E575, #14B8A6, #2563EB, transparent)",
+              animation: "plazore-sheen 3.4s cubic-bezier(0.65, 0, 0.35, 1) infinite",
+            }}
+          />
+        ) : null}
+      </div>
 
-      <div className="relative z-10 flex min-h-screen flex-col items-center justify-center px-6 py-16">
+      <div className={`relative z-10 flex min-h-screen flex-col items-center justify-center px-6 py-20 ${seenBefore ? "" : "plazore-stage"}`}>
         <img
           src="/logo-4.png"
           alt="Plazore"
           draggable={false}
-          className="plazore-rise mb-10 h-9 w-auto object-contain"
+          className="mb-14 h-9 w-auto object-contain sm:h-10"
         />
 
-        <div
-          className="plazore-rise relative flex h-28 w-28 items-center justify-center"
-          style={{ animationDelay: "120ms" }}
-        >
+        <div className="relative mb-12 h-[2px] w-[min(520px,78vw)] overflow-hidden bg-white/[0.06]">
           <div
-            className="absolute inset-0 rounded-full"
+            className="absolute inset-y-0 left-0"
             style={{
+              width: phase === "paid" ? "100%" : phase === "failed" ? "18%" : "42%",
+              transition: seenBefore ? "none" : "width 1.4s cubic-bezier(0.16, 1, 0.3, 1)",
               background:
-                "conic-gradient(from 120deg, transparent 0 62%, #00E575 78%, #14B8A6 88%, #2563EB 100%)",
-              animation:
-                phase === "checking"
-                  ? "plazore-arc 2.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite"
-                  : "none",
-              opacity: phase === "failed" ? 0.35 : 1,
-              mask: "radial-gradient(farthest-side, transparent calc(100% - 2px), #000 0)",
-              WebkitMask:
-                "radial-gradient(farthest-side, transparent calc(100% - 2px), #000 0)",
+                phase === "failed"
+                  ? "linear-gradient(90deg, transparent, rgba(239,98,98,0.85))"
+                  : "linear-gradient(90deg, transparent, #00E575 20%, #14B8A6 58%, #2563EB)",
             }}
           />
-          <div className="absolute inset-[14px] rounded-full bg-[#090B0F]" />
-          <span
-            className="relative font-[family-name:var(--font-space)] text-[11px] tracking-[0.22em]"
-            style={{
-              backgroundImage: "linear-gradient(90deg,#00E575,#14B8A6,#2563EB)",
-              WebkitBackgroundClip: "text",
-              color: "transparent",
-            }}
-          >
-            {phase === "paid" ? "PAID" : phase === "failed" ? "HOLD" : "LIVE"}
-          </span>
         </div>
 
-        <div
-          className="plazore-rise mt-10 max-w-md text-center"
-          style={{ animationDelay: "220ms" }}
-        >
-          <p className="font-[family-name:var(--font-space)] text-[11px] font-medium uppercase tracking-[0.28em] text-white/45">
-            Checkout
+        <div className={seenBefore ? "max-w-lg text-center" : "plazore-hold max-w-lg text-center"}>
+          <p className="font-[family-name:var(--font-space)] text-[11px] uppercase tracking-[0.34em] text-white/40">
+            {phase === "paid" ? "Settled" : phase === "failed" ? "Unsettled" : "In the hall"}
           </p>
-          <h1 className="mt-3 font-[family-name:var(--font-space)] text-4xl font-medium tracking-[-0.03em] sm:text-5xl">
+          <h1 className="mt-4 font-[family-name:var(--font-space)] text-[44px] font-medium leading-none tracking-[-0.045em] sm:text-[68px]">
             {title}
           </h1>
-          <p className="mx-auto mt-4 max-w-sm font-[family-name:var(--font-manrope)] text-[15px] leading-7 text-[#A7ADB8]">
+          <p className="mx-auto mt-6 max-w-sm font-[family-name:var(--font-manrope)] text-[15px] leading-7 text-[#A7ADB8]">
             {message}
           </p>
           {orderNumber ? (
-            <p className="mt-5 font-[family-name:var(--font-space)] text-sm tracking-[0.16em] text-white/80">
+            <p className="mt-7 font-[family-name:var(--font-space)] text-[13px] tracking-[0.22em] text-white/75">
               {orderNumber}
             </p>
           ) : null}
         </div>
 
-        <div
-          className="plazore-rise mt-10 flex flex-wrap items-center justify-center gap-3"
-          style={{ animationDelay: "340ms" }}
-        >
+        <div className="mt-12 flex flex-wrap items-center justify-center gap-3">
           {phase === "paid" && orderId ? (
             <Link
               href={`/orders/${orderId}`}
-              className="rounded-full px-6 py-3 font-[family-name:var(--font-space)] text-[13px] tracking-wide text-[#07110C]"
-              style={{ backgroundImage: "linear-gradient(90deg,#00E575,#14B8A6 55%,#2563EB)" }}
+              className="rounded-full px-7 py-3.5 font-[family-name:var(--font-space)] text-[13px] tracking-[0.08em] text-[#06110C]"
+              style={{ backgroundImage: "linear-gradient(100deg,#00E575 0%, #14B8A6 48%, #2563EB 130%)" }}
             >
               View order
             </Link>
           ) : null}
           <Link
             href={phase === "paid" ? "/orders" : phase === "failed" ? "/checkout" : "/"}
-            className="rounded-full border border-white/10 bg-white/[0.03] px-6 py-3 font-[family-name:var(--font-space)] text-[13px] tracking-wide text-[#F5F7FA] transition duration-500 hover:border-white/25"
+            className="rounded-full border border-white/10 bg-white/[0.03] px-7 py-3.5 font-[family-name:var(--font-space)] text-[13px] tracking-[0.08em] text-[#F5F7FA] transition duration-700 hover:border-white/30"
           >
-            {phase === "paid"
-              ? "All orders"
-              : phase === "failed"
-                ? "Return to checkout"
-                : "Back to the mall"}
+            {phase === "paid" ? "All orders" : phase === "failed" ? "Return to checkout" : "Back to the mall"}
           </Link>
         </div>
       </div>
