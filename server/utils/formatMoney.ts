@@ -22,7 +22,7 @@ const SYMBOLS: Record<string, string> = {
   FR: "€",
 };
 
-const ZERO_DECIMAL = new Set(["NGN", "XOF", "XAF", "KES", "JPY", "UGX", "RWF"]);
+const ZERO_DECIMAL = new Set(["XOF", "XAF", "JPY", "UGX", "RWF"]);
 
 export function formatMoney(
   amount: number | null | undefined,

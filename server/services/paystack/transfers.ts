@@ -36,7 +36,7 @@ export interface InitiateTransferParams {
 export async function initiateTransfer(params: InitiateTransferParams) {
   const body = {
     source: "balance",
-    amount: toPaystackAmount(params.amountMajor),
+    amount: toPaystackAmount(params.amountMajor, params.currency),
     recipient: params.recipientCode,
     reference: params.reference,
     reason: params.reason || "Plazore seller payout",

@@ -15,7 +15,7 @@ export async function createRefund(params: CreateRefundParams) {
     transaction: params.transaction,
   };
   if (params.amountMajor != null) {
-    body.amount = toPaystackAmount(params.amountMajor);
+    body.amount = toPaystackAmount(params.amountMajor, params.currency);
   }
   if (params.currency) body.currency = params.currency;
   if (params.customer_note) body.customer_note = params.customer_note;

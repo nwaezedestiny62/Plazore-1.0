@@ -22,7 +22,7 @@ export async function initializeTransaction(
 ): Promise<InitializeResult> {
   const body: Record<string, unknown> = {
     email: params.email,
-    amount: toPaystackAmount(params.amountMajor),
+    amount: toPaystackAmount(params.amountMajor, params.currency),
     currency: params.currency,
     reference: params.reference,
     metadata: params.metadata || {},

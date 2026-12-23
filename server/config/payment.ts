@@ -50,7 +50,50 @@ export const REGION_TO_CURRENCY: Record<string, string> = {
   AU: "AUD",
 };
 
-const ZERO_DECIMAL = new Set(["NGN", "XOF", "XAF", "KES", "JPY", "UGX", "RWF"]);
+/**
+ * Subunit exponent used by Paystack and Stripe.
+ * Charge = listed major amount. This only converts that same amount
+ * into the provider's minor units. It does not convert between currencies.
+ *
+ *   NGN 5000  → 500000 kobo
+ *   KES 5000  → 500000 cents
+ *   USD 49.99 → 4999 cents
+ *   XOF 5000  → 5000 (no subunit)
+ */
+const CURRENCY_EXPONENT: Record<string, number> = {
+  NGN: 2,
+  GHS: 2,
+  USD: 2,
+  EUR: 2,
+  GBP: 2,
+  CAD: 2,
+  AUD: 2,
+  ZAR: 2,
+  KES: 2,
+  EGP: 2,
+  TZS: 2,
+  XOF: 0,
+  XAF: 0,
+  UGX: 0,
+  RWF: 0,
+  JPY: 0,
+};
+
+export function currencyExponent(currency?: string): number {
+  const cur = String(currency || "NGN").trim().toUpperCase();
+  if (Object.prototype.hasOwnProperty.call(CURRENCY_EXPONENT, cur)) {
+    return CURRENCY_EXPONENT[cur];
+  }
+  return 2;
+}
+
+export function roundMoney(amount: number, currency?: string): number {
+  const n = Number(amount);
+  if (!Number.isFinite(n)) return 0;
+  const exp = currencyExponent(currency);
+  const factor = 10 ** exp;
+  return Math.round(n * factor) / factor;
+}
 
 const KNOWN_ISO = new Set([
   "NGN",
@@ -78,14 +121,6 @@ export function currencyForRegion(region?: string): string {
   const base = r.split(/[-_]/)[0];
   if (REGION_TO_CURRENCY[base]) return REGION_TO_CURRENCY[base];
   return PAYSTACK_DEFAULT_CURRENCY;
-}
-
-export function roundMoney(amount: number, currency?: string): number {
-  const n = Number(amount);
-  if (!Number.isFinite(n)) return 0;
-  const cur = String(currency || "NGN").toUpperCase();
-  if (ZERO_DECIMAL.has(cur)) return Math.round(n);
-  return Math.round(n * 100) / 100;
 }
 
 /** 8% of product subtotal only. Shipping passes through. */
@@ -133,18 +168,20 @@ export function toMinorUnits(
   majorUnits: number,
   currency?: string
 ): number {
-  const cur = String(currency || "NGN").toUpperCase();
-  if (ZERO_DECIMAL.has(cur)) return Math.round(majorUnits);
-  return Math.round(majorUnits * 100);
+  const n = Number(majorUnits);
+  if (!Number.isFinite(n)) return 0;
+  const factor = 10 ** currencyExponent(currency);
+  return Math.round(n * factor);
 }
 
 export function fromMinorUnits(
   minorUnits: number,
   currency?: string
 ): number {
-  const cur = String(currency || "NGN").toUpperCase();
-  if (ZERO_DECIMAL.has(cur)) return minorUnits;
-  return minorUnits / 100;
+  const n = Number(minorUnits);
+  if (!Number.isFinite(n)) return 0;
+  const factor = 10 ** currencyExponent(currency);
+  return n / factor;
 }
 
 // Backwards-compatible aliases used by existing Paystack code
