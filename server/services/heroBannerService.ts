@@ -29,7 +29,7 @@ const CODED_FALLBACKS: Record<
 > = {
   1: {
     imageUrl: "/hero/welcome.jpg",
-    headline: "There's More to Shopping.",
+    headline: "Shop Like It's 2040.",
     subheadline:
       "Discover products, explore businesses, make smarter buying decisions, and experience a digital mall built to take commerce further.",
     ctaLabel: "Explore the Showroom",
