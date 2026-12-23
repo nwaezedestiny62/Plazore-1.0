@@ -1,9 +1,14 @@
 import mongoose from "mongoose";
 
 /**
- * One document per hero position (1–5).
- * Positions 1 & 4 → controlType "system" (personalized; admin cannot edit creative)
- * Positions 2, 3, 5 → controlType "admin" (full CMS)
+ * One document per hero position (1–7).
+ *
+ * Positions 1 & 4 → controlType "system"  (always adaptive / personalized)
+ * Positions 2, 3, 5, 6, 7 → controlType "admin" (full CMS)
+ *
+ * Master toggle (handled in service) decides whether admin slots
+ * show published creatives (ON) or coded fallbacks from heroCampaigns (OFF).
+ * Slots 1 & 4 are NEVER affected by the toggle.
  */
 
 const creativeSchema = new mongoose.Schema(
@@ -51,7 +56,7 @@ const heroBannerSchema = new mongoose.Schema(
       required: true,
       unique: true,
       min: 1,
-      max: 5,
+      max: 7, // ← was 5 — this is the fix
       index: true,
     },
     controlType: {
