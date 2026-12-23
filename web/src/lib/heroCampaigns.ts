@@ -20,7 +20,7 @@ export const HERO_SLIDES: HeroSlide[] = [
     id: "welcome",
     image: "/hero/welcome.jpg",
     kicker: "PLAZORE",
-    headline: "There's More to Shopping.",
+    headline: "Shop Like It's 2040.",
     subheadline:
       "Discover products, explore businesses, make smarter buying decisions, and experience a digital mall built to take commerce further.",
     ctaLabel: "Explore the Showroom",
