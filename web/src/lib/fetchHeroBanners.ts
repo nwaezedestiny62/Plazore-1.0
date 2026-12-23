@@ -1,15 +1,16 @@
 /**
- * Fetches the resolved 5-slot hero from the backend.
+ * Fetches the resolved 7-slot hero from the backend.
  * Falls back to static HERO_SLIDES if the API is down / not mounted.
+ * Smooth: caller should keep previous deck until new one is warm.
  */
 
 import { HERO_SLIDES, type HeroSlide } from "@/lib/heroCampaigns";
 import {
   getShowroomSessionId,
-  saveShowroomSessionId,
 } from "@/lib/showroomEvents";
 
-const API = process.env.NEXT_PUBLIC_API_URL || "https://plazore-api.onrender.com/api";
+const API =
+  process.env.NEXT_PUBLIC_API_URL || "https://plazore-api.onrender.com/api";
 
 export type ApiHeroBanner = {
   position: number;
@@ -30,19 +31,17 @@ function mapBanner(b: ApiHeroBanner, index: number): HeroSlide | null {
   const headline = String(b.headline || "").trim();
   if (!image && !headline) return null;
 
+  const fallback = HERO_SLIDES[index % HERO_SLIDES.length];
+
   return {
     id: `slot-${b.position || index + 1}`,
-    image: image || HERO_SLIDES[index % HERO_SLIDES.length]?.image || "/hero/welcome.jpg",
+    image: image || fallback?.image || "/hero/welcome.jpg",
     kicker: String(b.kicker || "PLAZORE").toUpperCase(),
-    headline: headline || HERO_SLIDES[index % HERO_SLIDES.length]?.headline || "Plazore",
+    headline: headline || fallback?.headline || "Plazore",
     subheadline:
-      String(b.subheadline || "").trim() ||
-      HERO_SLIDES[index % HERO_SLIDES.length]?.subheadline ||
-      "",
+      String(b.subheadline || "").trim() || fallback?.subheadline || "",
     ctaLabel:
-      String(b.ctaLabel || "").trim() ||
-      HERO_SLIDES[index % HERO_SLIDES.length]?.ctaLabel ||
-      "Explore",
+      String(b.ctaLabel || "").trim() || fallback?.ctaLabel || "Explore",
   };
 }
 
@@ -64,7 +63,6 @@ export async function fetchHeroBanners(opts?: {
     if (opts?.region) params.set("region", opts.region);
     if (opts?.forceRefresh) params.set("forceRefresh", "1");
 
-    // Auth → personalized slots 1 & 4; public still returns admin slots + cold-start
     const path = opts?.token
       ? `/content/hero?${params.toString()}`
       : `/content/hero/public?${params.toString()}`;

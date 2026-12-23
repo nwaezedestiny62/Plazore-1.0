@@ -1,10 +1,13 @@
 /**
  * Plazore Hero Banner personalization
- * Same behavioral foundation as Adaptive Showroom:
- * ShowroomEvent weights + recency decay. No LLM.
+ * Same behavioral foundation as Adaptive Showroom.
  *
- * RULE: Guests / not signed-in users NEVER receive personalized banners.
- * Only authenticated users with enough behavioral signal get adaptive creatives.
+ * RULES:
+ * - Slots 1 & 4 = always system adaptive (never depend on admin toggle)
+ * - Slots 2, 3, 5, 6, 7 = admin-controlled when master toggle is ON
+ * - When master toggle is OFF → coded fallbacks for 2,3,5,6,7
+ * - Guests never get personalized banners
+ * - Personalized cycle = 2 hours (smooth, not abrupt)
  */
 
 import crypto from "crypto";
@@ -14,13 +17,16 @@ import HeroBanner from "../models/HeroBanner.js";
 import PersonalizedBannerState from "../models/PersonalizedBannerState.js";
 import User from "../models/User.js";
 
-/** 30 minutes — stable until cycle ends or user returns after expiry */
-export const BANNER_CYCLE_MS = 1000 * 60 * 30;
+/** 2 hours — personalization refresh window */
+export const BANNER_CYCLE_MS = 1000 * 60 * 60 * 2;
 
-/** A couple of product opens (or one cart) can personalize */
 const MIN_BEHAVIORAL_SCORE = 2.5;
 
-const STATIC_FALLBACKS: Record<
+/** Master toggle key stored as a special HeroBanner doc (position 0) */
+const MASTER_TOGGLE_POSITION = 0;
+
+/** Coded fallbacks (match web heroCampaigns) — used when toggle OFF */
+const CODED_FALLBACKS: Record<
   number,
   {
     imageUrl: string;
@@ -32,22 +38,64 @@ const STATIC_FALLBACKS: Record<
 > = {
   1: {
     imageUrl: "/hero/welcome.jpg",
-    headline: "Let the shopping come to you.",
+    headline: "There's More to Shopping.",
     subheadline:
-      "Explore the Plazore Showroom — products, sellers, and discoveries worth seeing.",
+      "Discover products, explore businesses, make smarter buying decisions, and experience a digital mall built to take commerce further.",
     ctaLabel: "Explore the Showroom",
     kicker: "PLAZORE",
   },
+  2: {
+    imageUrl: "/hero/summer-poster.jpg",
+    headline: "Look Beyond the Usual.",
+    subheadline:
+      "You might come looking for one thing and leave with something even better. Explore products and discoveries across Plazore.",
+    ctaLabel: "Start Discovering",
+    kicker: "DISCOVERY",
+  },
+  3: {
+    imageUrl: "/hero/featured-seller.jpg",
+    headline: "Your Business. More Eyes.",
+    subheadline:
+      "Give your products another place to be discovered. Connect with potential customers and grow your business presence on Plazore.",
+    ctaLabel: "Explore Sellers",
+    kicker: "FOR BUSINESSES",
+  },
   4: {
+    imageUrl: "/hero/christmas-poster.jpg",
+    headline: "Know Before You Buy.",
+    subheadline:
+      "Seeing a product is one thing. Understanding what you're considering is another. Make more informed purchasing decisions with Plazore AI.",
+    ctaLabel: "Discover Plazore AI",
+    kicker: "PLAZORE AI",
+  },
+  5: {
     imageUrl: "/hero/new-arrivals.jpg",
-    headline: "Just placed",
-    subheadline: "New work on the floor. Same calm pace.",
-    ctaLabel: "See what's new",
-    kicker: "ARRIVALS",
+    headline: "Found It. Now What?",
+    subheadline:
+      "Move from discovering products to making purchases and following your order through delivery. Commerce, connected from start to finish.",
+    ctaLabel: "Experience Plazore",
+    kicker: "THE EXPERIENCE",
+  },
+  6: {
+    imageUrl: "/hero/featured-seller.jpg",
+    headline: "Stores Worth Lingering In",
+    subheadline:
+      "Independent storefronts built with care. Browse makers who treat their craft like a conversation.",
+    ctaLabel: "Visit Makers",
+    kicker: "MAKERS",
+  },
+  7: {
+    imageUrl: "/hero/summer-poster.jpg",
+    headline: "Quiet Finds. Clear Choices.",
+    subheadline:
+      "A calmer way to browse — fewer noise, more signal. Discover pieces that feel intentional.",
+    ctaLabel: "Browse the Edit",
+    kicker: "CURATED",
   },
 };
 
-const ADMIN_DEFAULTS: Record<
+/** Adaptive static fallbacks for system slots when cold */
+const STATIC_FALLBACKS: Record<
   number,
   {
     imageUrl: string;
@@ -57,27 +105,8 @@ const ADMIN_DEFAULTS: Record<
     kicker: string;
   }
 > = {
-  2: {
-    imageUrl: "/hero/summer-poster.jpg",
-    headline: "Light, considered",
-    subheadline: "Warm tones and calm silhouettes for unhurried days.",
-    ctaLabel: "Browse the edit",
-    kicker: "SEASON",
-  },
-  3: {
-    imageUrl: "/hero/featured-seller.jpg",
-    headline: "Stores worth lingering in",
-    subheadline: "Independent storefronts built with care.",
-    ctaLabel: "Visit makers",
-    kicker: "MAKERS",
-  },
-  5: {
-    imageUrl: "/hero/christmas-poster.jpg",
-    headline: "Chosen, not rushed",
-    subheadline: "Thoughtful pieces for the people who matter.",
-    ctaLabel: "Explore gifts",
-    kicker: "GIFTS",
-  },
+  1: CODED_FALLBACKS[1],
+  4: CODED_FALLBACKS[4],
 };
 
 type InterestProfile = {
@@ -119,9 +148,35 @@ function softCat(category: string): string {
   return c || "pieces";
 }
 
-/** Static creative for guests / cold system slots — never personalized */
+/** Read master toggle (default ON so admin content shows if never set) */
+export async function getAdminBannersEnabled(): Promise<boolean> {
+  const doc: any = await HeroBanner.findOne({
+    position: MASTER_TOGGLE_POSITION,
+  }).lean();
+  if (!doc) return true;
+  return doc.isActive !== false;
+}
+
+export async function setAdminBannersEnabled(enabled: boolean) {
+  await HeroBanner.findOneAndUpdate(
+    { position: MASTER_TOGGLE_POSITION },
+    {
+      $set: {
+        position: MASTER_TOGGLE_POSITION,
+        controlType: "admin",
+        label: "Master Toggle — Admin Banners",
+        isActive: enabled,
+        published: {},
+        draft: {},
+      },
+    },
+    { upsert: true, setDefaultsOnInsert: true },
+  );
+  return enabled;
+}
+
 function guestStaticCreative(position: 1 | 4) {
-  const fallback = STATIC_FALLBACKS[position];
+  const fallback = STATIC_FALLBACKS[position] || CODED_FALLBACKS[position];
   const now = new Date();
   return {
     imageUrl: fallback.imageUrl,
@@ -148,13 +203,9 @@ function guestStaticCreative(position: 1 | 4) {
   };
 }
 
-/**
- * Interest profile is ONLY built for signed-in users.
- * Session-only / anonymous browsing must not drive banners.
- */
 async function buildInterestProfile(
   userId: string | null,
-  sessionId: string
+  sessionId: string,
 ): Promise<InterestProfile> {
   const profile: InterestProfile = {
     categories: new Map(),
@@ -163,7 +214,6 @@ async function buildInterestProfile(
     totalWeight: 0,
   };
 
-  // No account → empty profile (never personalize guests)
   if (!userId) return profile;
 
   const query: any = {};
@@ -239,15 +289,11 @@ type Wording = {
   usedName: boolean;
 };
 
-/**
- * Global, calm, helpful Plazore voice.
- * No surveillance tone. No sales pressure. Optional first name only (signed-in).
- */
 function pickWording(
   category: string,
   firstName: string | null,
   position: 1 | 4,
-  intensity: "strong" | "medium" | "weak"
+  intensity: "strong" | "medium" | "weak",
 ): Wording {
   const cat = softCat(category);
   const name = firstNameOnly(firstName);
@@ -284,13 +330,6 @@ function pickWording(
       kicker: "FOR YOU",
       usedName: useName,
     },
-    {
-      headline: useName ? `Hi ${name} — ${cat} awaits` : `${cat}, refined`,
-      subheadline: "Trusted sellers. No rush. Your pace.",
-      ctaLabel: "Open",
-      kicker: cat.toUpperCase().slice(0, 18),
-      usedName: useName,
-    },
   ];
 
   const framesMedium: Wording[] = [
@@ -310,20 +349,6 @@ function pickWording(
       kicker: cat.toUpperCase().slice(0, 18),
       usedName: useName,
     },
-    {
-      headline: useName ? `For you, ${name}` : `A focused edit`,
-      subheadline: `${cat} that sits close to your recent path.`,
-      ctaLabel: "Browse",
-      kicker: "FOR YOU",
-      usedName: useName,
-    },
-    {
-      headline: `${cat} nearby`,
-      subheadline: "Small selection. Clear choices. Easy to leave.",
-      ctaLabel: "Explore",
-      kicker: cat.toUpperCase().slice(0, 18),
-      usedName: false,
-    },
   ];
 
   const framesWeakNamed: Wording[] = name
@@ -338,51 +363,18 @@ function pickWording(
           kicker: position === 1 ? "PLAZORE" : "ARRIVALS",
           usedName: true,
         },
-        {
-          headline:
-            position === 1
-              ? `${name}, the mall is open`
-              : `${name}, something new`,
-          subheadline:
-            position === 1
-              ? "Curated finds. Trusted sellers. Your time."
-              : "Fresh arrivals — same quiet energy.",
-          ctaLabel: position === 1 ? "Begin" : "Explore",
-          kicker: position === 1 ? "PLAZORE" : "ARRIVALS",
-          usedName: true,
-        },
       ]
     : [];
 
   const framesWeak: Wording[] = [
     {
-      headline: position === 1 ? "Discover with intention" : "Just placed",
+      headline: position === 1 ? "There's More to Shopping." : "Know Before You Buy.",
       subheadline:
         position === 1
-          ? "A quieter Digital Mall — curated pieces, trusted sellers."
-          : "New work on the floor. Same calm pace.",
-      ctaLabel: position === 1 ? "Enter the mall" : "See what's new",
-      kicker: position === 1 ? "PLAZORE" : "ARRIVALS",
-      usedName: false,
-    },
-    {
-      headline: position === 1 ? "Shop at your pace" : "Fresh on the floor",
-      subheadline:
-        position === 1
-          ? "No noise. Look around when it feels right."
-          : "New arrivals, same considered energy.",
-      ctaLabel: position === 1 ? "Step inside" : "Browse new",
-      kicker: position === 1 ? "PLAZORE" : "ARRIVALS",
-      usedName: false,
-    },
-    {
-      headline: position === 1 ? "The Digital Mall" : "New this week",
-      subheadline:
-        position === 1
-          ? "Global finds. Local trust. Plazore."
-          : "Recently listed — ready when you are.",
-      ctaLabel: position === 1 ? "Enter" : "View arrivals",
-      kicker: position === 1 ? "PLAZORE" : "ARRIVALS",
+          ? "Discover products, explore businesses, and experience a digital mall built to take commerce further."
+          : "Make more informed purchasing decisions with Plazore AI.",
+      ctaLabel: position === 1 ? "Explore the Showroom" : "Discover Plazore AI",
+      kicker: position === 1 ? "PLAZORE" : "PLAZORE AI",
       usedName: false,
     },
     ...framesWeakNamed,
@@ -400,7 +392,7 @@ function pickWording(
 
 async function pickVisual(
   category: string,
-  region: string
+  region: string,
 ): Promise<{
   imageUrl: string;
   productId: string | null;
@@ -474,7 +466,7 @@ async function generatePersonalizedCreative(opts: {
       ? "behavioral"
       : "cold_start";
 
-  const fallback = STATIC_FALLBACKS[position];
+  const fallback = STATIC_FALLBACKS[position] || CODED_FALLBACKS[position];
   let wording: Wording;
   let imageUrl = fallback.imageUrl;
   let productId: string | null = null;
@@ -504,7 +496,6 @@ async function generatePersonalizedCreative(opts: {
       .map((c) => `Also active in ${c}`);
     if (topSub.key) supporting.unshift(`Sub-focus: ${topSub.key}`);
   } else {
-    // New signed-in users: static wording, optional soft first-name welcome only
     wording = pickWording("", firstName, position, "weak");
   }
 
@@ -545,16 +536,15 @@ export async function ensureHeroSlots() {
     { position: 3, controlType: "admin", label: "Banner 3 — Admin Controlled" },
     { position: 4, controlType: "system", label: "Banner 4 — Personalized" },
     { position: 5, controlType: "admin", label: "Banner 5 — Admin Controlled" },
+    { position: 6, controlType: "admin", label: "Banner 6 — Admin Controlled" },
+    { position: 7, controlType: "admin", label: "Banner 7 — Admin Controlled" },
   ];
 
   for (const s of specs) {
     const existing = await HeroBanner.findOne({ position: s.position });
     if (existing) continue;
 
-    const def =
-      s.controlType === "admin"
-        ? ADMIN_DEFAULTS[s.position]
-        : STATIC_FALLBACKS[s.position as 1 | 4];
+    const def = CODED_FALLBACKS[s.position];
 
     const creative = {
       imageUrl: def?.imageUrl || "/hero/welcome.jpg",
@@ -582,10 +572,25 @@ export async function ensureHeroSlots() {
                 creative,
                 status: "published",
                 publishedAt: new Date(),
-                note: "Seeded from default campaign assets",
+                note: "Seeded from coded campaign assets",
               },
             ]
           : [],
+    });
+  }
+
+  // Ensure master toggle doc exists (default ON)
+  const toggle = await HeroBanner.findOne({ position: MASTER_TOGGLE_POSITION });
+  if (!toggle) {
+    await HeroBanner.create({
+      position: MASTER_TOGGLE_POSITION,
+      controlType: "admin",
+      label: "Master Toggle — Admin Banners",
+      isActive: true,
+      published: {},
+      draft: {},
+      publishedVersion: 0,
+      history: [],
     });
   }
 }
@@ -603,7 +608,6 @@ export async function resolvePersonalizedSlot(opts: {
   const region = String(opts.region || "NG").toUpperCase();
   const force = Boolean(opts.forceRefresh);
 
-  // ── Guests / not signed in: NEVER personalize, never write state ──
   if (!userId) {
     return guestStaticCreative(position);
   }
@@ -613,7 +617,6 @@ export async function resolvePersonalizedSlot(opts: {
   firstName = u?.name || null;
 
   const filter: any = { position, user: userId };
-
   let state: any = await PersonalizedBannerState.findOne(filter).lean();
 
   const stillValid =
@@ -665,7 +668,7 @@ export async function resolvePersonalizedSlot(opts: {
   state = await PersonalizedBannerState.findOneAndUpdate(
     filter,
     { $set: payload },
-    { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
   ).lean();
 
   return {
@@ -684,14 +687,20 @@ export async function resolvePublicHero(opts: {
   await ensureHeroSlots();
 
   const userId = opts.userId ? String(opts.userId) : null;
-  // Ignore session for guests so nothing accidental personalizes
   const sessionId = userId ? String(opts.sessionId || "").trim() : "";
+  const adminEnabled = await getAdminBannersEnabled();
 
-  const slots = await HeroBanner.find({}).sort({ position: 1 }).lean();
+  const slots = await HeroBanner.find({
+    position: { $gte: 1 },
+  })
+    .sort({ position: 1 })
+    .lean();
+
   const banners = [];
 
   for (const slot of slots as any[]) {
     if (slot.controlType === "system") {
+      // 1 & 4 always adaptive — ignore master toggle
       const pers = await resolvePersonalizedSlot({
         position: slot.position as 1 | 4,
         userId,
@@ -725,21 +734,41 @@ export async function resolvePublicHero(opts: {
         },
       });
     } else {
-      const c = slot.published || {};
-      banners.push({
-        position: slot.position,
-        controlType: "admin",
-        isActive: slot.isActive !== false,
-        imageUrl: c.imageUrl || "",
-        headline: c.headline || "",
-        subheadline: c.subheadline || "",
-        ctaLabel: c.ctaLabel || "Explore",
-        ctaAction: c.ctaAction || "scroll_showroom",
-        ctaTarget: c.ctaTarget || "",
-        kicker: c.kicker || "",
-        publishedVersion: slot.publishedVersion || 0,
-        updatedAt: slot.updatedAt,
-      });
+      // Admin slots 2,3,5,6,7
+      if (adminEnabled) {
+        const c = slot.published || {};
+        banners.push({
+          position: slot.position,
+          controlType: "admin",
+          isActive: slot.isActive !== false,
+          imageUrl: c.imageUrl || "",
+          headline: c.headline || "",
+          subheadline: c.subheadline || "",
+          ctaLabel: c.ctaLabel || "Explore",
+          ctaAction: c.ctaAction || "scroll_showroom",
+          ctaTarget: c.ctaTarget || "",
+          kicker: c.kicker || "",
+          publishedVersion: slot.publishedVersion || 0,
+          updatedAt: slot.updatedAt,
+        });
+      } else {
+        // Toggle OFF → coded fallback from heroCampaigns
+        const coded = CODED_FALLBACKS[slot.position] || CODED_FALLBACKS[1];
+        banners.push({
+          position: slot.position,
+          controlType: "admin",
+          isActive: true,
+          imageUrl: coded.imageUrl,
+          headline: coded.headline,
+          subheadline: coded.subheadline,
+          ctaLabel: coded.ctaLabel,
+          ctaAction: "scroll_showroom",
+          ctaTarget: "",
+          kicker: coded.kicker,
+          publishedVersion: 0,
+          source: "coded_fallback",
+        });
+      }
     }
   }
 

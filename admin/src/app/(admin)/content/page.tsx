@@ -39,7 +39,8 @@ const poppins = Poppins({
   display: "swap",
 });
 
-const API = process.env.NEXT_PUBLIC_API_URL || "https://plazore-api.onrender.com/api";
+const API =
+  process.env.NEXT_PUBLIC_API_URL || "https://plazore-api.onrender.com/api";
 const GATE_KEY = "plazore.admin.contentGate.v1";
 const EXPECTED_PASSWORD =
   process.env.NEXT_PUBLIC_ADMIN_CONTENT_PASSWORD || "";
@@ -273,7 +274,7 @@ function BannerPreview({
   );
 }
 
-/* ─── Smooth popup modal (redesigned content) ─── */
+/* ─── Modal (same structure as before, supports all admin slots) ─── */
 function BannerModal({
   open,
   onClose,
@@ -350,7 +351,6 @@ function BannerModal({
       style={{ position: "fixed", inset: 0, zIndex: Z_MODAL }}
       aria-hidden={!open}
     >
-      {/* Backdrop */}
       <button
         type="button"
         aria-label="Close"
@@ -361,7 +361,6 @@ function BannerModal({
         )}
       />
 
-      {/* Panel */}
       <div
         role="dialog"
         aria-modal="true"
@@ -374,10 +373,8 @@ function BannerModal({
             : "translate-y-10 scale-[0.97] opacity-0",
         )}
       >
-        {/* Top accent */}
         <div className="h-[2px] shrink-0 bg-gradient-to-r from-[#00E575] via-[#14B8A6] to-[#3B82F6]" />
 
-        {/* ── Header ── */}
         <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-4">
           <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
@@ -400,11 +397,6 @@ function BannerModal({
                 <span className="text-[11px] text-white/35">
                   Version {slot.publishedVersion || 0}
                 </span>
-                {slot.updatedAt ? (
-                  <span className="text-[11px] text-white/25">
-                    | Updated {fmt(slot.updatedAt)}
-                  </span>
-                ) : null}
               </div>
             ) : (
               <p className="text-[12px] text-white/40">
@@ -422,14 +414,11 @@ function BannerModal({
           </button>
         </div>
 
-        {/* Divider */}
         <div className="mx-5 h-px bg-white/[0.06]" />
 
-        {/* ── Scrollable body ── */}
         <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-5">
           {isAdmin ? (
             <div className="space-y-6">
-              {/* Section: Image */}
               <section className="space-y-3">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/40">
                   Banner image
@@ -455,9 +444,6 @@ function BannerModal({
                       <p className="text-[13px] font-medium text-white/50">
                         Upload banner image
                       </p>
-                      <p className="text-[11px] text-white/25">
-                        JPG | PNG | WEBP | max 8MB
-                      </p>
                     </div>
                   )}
                   {draft.imageUrl ? (
@@ -479,7 +465,6 @@ function BannerModal({
                 />
               </section>
 
-              {/* Section: Live preview */}
               <section className="space-y-3">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/40">
                   Live preview
@@ -491,12 +476,10 @@ function BannerModal({
                 />
               </section>
 
-              {/* Section: Copy */}
               <section className="space-y-4">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/40">
                   Copy & CTA
                 </p>
-
                 <div className="space-y-3.5">
                   <label className="block space-y-1.5">
                     <span className="text-[12px] font-medium text-[#A7ADB8]">
@@ -512,7 +495,6 @@ function BannerModal({
                       className="rounded-xl"
                     />
                   </label>
-
                   <label className="block space-y-1.5">
                     <span className="text-[12px] font-medium text-[#A7ADB8]">
                       Headline
@@ -527,7 +509,6 @@ function BannerModal({
                       className="rounded-xl"
                     />
                   </label>
-
                   <label className="block space-y-1.5">
                     <span className="text-[12px] font-medium text-[#A7ADB8]">
                       Supporting text
@@ -546,7 +527,6 @@ function BannerModal({
                     />
                   </label>
                 </div>
-
                 <div className="grid grid-cols-2 gap-3">
                   <label className="block space-y-1.5">
                     <span className="text-[12px] font-medium text-[#A7ADB8]">
@@ -566,7 +546,7 @@ function BannerModal({
                     />
                   </label>
                   <label className="block space-y-1.5">
-                    <span className="text-[12px] mr-3 font-medium text-[#A7ADB8]">
+                    <span className="text-[12px] font-medium text-[#A7ADB8]">
                       CTA action
                     </span>
                     <Select
@@ -587,7 +567,6 @@ function BannerModal({
                     </Select>
                   </label>
                 </div>
-
                 <label className="block space-y-1.5">
                   <span className="text-[12px] font-medium text-[#A7ADB8]">
                     CTA target
@@ -606,7 +585,6 @@ function BannerModal({
                 </label>
               </section>
 
-              {/* Section: History */}
               {(slot.history?.length || 0) > 0 ? (
                 <section className="space-y-3">
                   <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-white/40">
@@ -626,11 +604,6 @@ function BannerModal({
                             <p className="truncate font-medium text-[#F5F7FA]">
                               v{h.version} | {h.creative?.headline || h.status}
                             </p>
-                            {h.note ? (
-                              <p className="mt-0.5 truncate text-[11px] text-white/30">
-                                {h.note}
-                              </p>
-                            ) : null}
                           </div>
                           <span className="shrink-0 text-[11px] text-white/30">
                             {fmt(h.publishedAt)}
@@ -641,7 +614,6 @@ function BannerModal({
                 </section>
               ) : null}
 
-              {/* Feedback */}
               {msg ? (
                 <p
                   className={cn(
@@ -656,34 +628,11 @@ function BannerModal({
               ) : null}
             </div>
           ) : (
-            /* ── System slot body ── */
             <div className="space-y-6">
               <div className="rounded-xl border border-blue-500/20 bg-blue-500/[0.08] px-4 py-3.5 text-[13px] leading-relaxed text-blue-100/90">
-                This is a system adaptive slot. It cannot be edited. Below are
-                the most recent personalization cycles for this position.
+                System adaptive slot (1 & 4). Always personalized for signed-in
+                users. Not controlled by the admin toggle.
               </div>
-
-              <section className="space-y-3">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/40">
-                  Current sample
-                </p>
-                <BannerPreview
-                  creative={{
-                    imageUrl:
-                      diagnostics[0]?.imageUrl ||
-                      recentPersonal.find((p) => p.position === slot.position)
-                        ?.imageUrl ||
-                      "",
-                    headline: diagnostics[0]?.headline || "Waiting for cycles",
-                    subheadline: diagnostics[0]?.primarySignal || "—",
-                    kicker: diagnostics[0]?.categoryContext || "SYSTEM",
-                    ctaLabel: "Explore",
-                  }}
-                  position={slot.position}
-                  controlType="system"
-                />
-              </section>
-
               <section className="space-y-3">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/40">
                   Recent cycles
@@ -712,22 +661,6 @@ function BannerModal({
                         <p className="mt-2 text-[13px] font-medium text-[#F5F7FA]">
                           {d.headline || "—"}
                         </p>
-                        {d.primarySignal ? (
-                          <p className="mt-1 text-[12px] text-white/45">
-                            {d.primarySignal}
-                          </p>
-                        ) : null}
-                        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-white/30">
-                          {d.categoryContext ? (
-                            <span>{d.categoryContext}</span>
-                          ) : null}
-                          {d.user?.name || d.user?.email ? (
-                            <span>{d.user?.name || d.user?.email}</span>
-                          ) : null}
-                          {d.expiresAt ? (
-                            <span>Expires {fmt(d.expiresAt)}</span>
-                          ) : null}
-                        </div>
                       </div>
                     ))}
                   </div>
@@ -737,7 +670,6 @@ function BannerModal({
           )}
         </div>
 
-        {/* ── Footer actions (admin only) ── */}
         {isAdmin ? (
           <div className="shrink-0 space-y-2.5 border-t border-white/[0.07] bg-[#0A0C10]/90 px-5 py-4">
             <div className="grid grid-cols-2 gap-2.5">
@@ -763,7 +695,9 @@ function BannerModal({
               onClick={() => onToggleActive(slot.isActive === false)}
               className="flex h-10 w-full items-center justify-center rounded-xl text-[12px] font-medium text-white/45 transition hover:bg-white/[0.04] hover:text-white/70 disabled:opacity-40"
             >
-              {slot.isActive === false ? "Activate this slot" : "Deactivate this slot"}
+              {slot.isActive === false
+                ? "Activate this slot"
+                : "Deactivate this slot"}
             </button>
           </div>
         ) : null}
@@ -796,6 +730,8 @@ function ContentInner() {
   const [slots, setSlots] = useState<Slot[]>([]);
   const [recentPersonal, setRecentPersonal] = useState<PersonalSample[]>([]);
   const [counts, setCounts] = useState<any>(null);
+  const [adminEnabled, setAdminEnabled] = useState(true);
+  const [toggling, setToggling] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [draft, setDraft] = useState<Creative>({});
@@ -821,6 +757,7 @@ function ContentInner() {
         setSlots(res.data?.slots || []);
         setRecentPersonal(res.data?.recentPersonal || []);
         setCounts(res.data?.counts || null);
+        setAdminEnabled(res.data?.adminBannersEnabled !== false);
         setOffline(false);
       } catch (e: any) {
         setOffline(typeof navigator !== "undefined" && !navigator.onLine);
@@ -882,7 +819,6 @@ function ContentInner() {
 
   function closeModal() {
     setModalOpen(false);
-    // keep selected briefly so exit animation has content; clear after
     window.setTimeout(() => {
       setSelected(null);
       setMsg("");
@@ -892,6 +828,29 @@ function ContentInner() {
   function flash(text: string, tone: "ok" | "err" = "ok") {
     setMsg(text);
     setMsgTone(tone);
+  }
+
+  async function onToggleMaster() {
+    try {
+      setToggling(true);
+      const token = await getToken();
+      const next = !adminEnabled;
+      await adminFetch("/admin/content/master-toggle", token, {
+        method: "PATCH",
+        body: JSON.stringify({ enabled: next }),
+      });
+      setAdminEnabled(next);
+      flash(
+        next
+          ? "Admin banners ON — slots 2,3,5,6,7 show your published creatives"
+          : "Admin banners OFF — slots 2,3,5,6,7 fall back to coded heroCampaigns",
+      );
+      await load(true);
+    } catch (e: any) {
+      flash(e?.message || "Toggle failed", "err");
+    } finally {
+      setToggling(false);
+    }
   }
 
   async function onPickImage(file: File | null) {
@@ -1028,9 +987,10 @@ function ContentInner() {
             Hero Banners
           </h1>
           <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-[#A7ADB8]">
-            Edit slots <span className="text-[#F5F7FA]">2 | 3 | 5</span>. Slots{" "}
-            <span className="text-[#F5F7FA]">1 | 4</span> are system adaptive.
-            Images go through Cloudinary — same stack as products.
+            Slots <span className="text-[#F5F7FA]">1 | 4</span> are always
+            adaptive. Slots{" "}
+            <span className="text-[#F5F7FA]">2 | 3 | 5 | 6 | 7</span> follow the
+            master toggle below.
           </p>
         </div>
 
@@ -1055,6 +1015,38 @@ function ContentInner() {
         </div>
       </div>
 
+      {/* MASTER TOGGLE */}
+      <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-white/[0.09] bg-white/[0.03] p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-sm font-semibold text-[#F5F7FA]">
+            Admin-controlled banners
+          </p>
+          <p className="mt-0.5 text-[12px] text-white/45">
+            {adminEnabled
+              ? "ON — published admin creatives show on slots 2, 3, 5, 6, 7"
+              : "OFF — those slots fall back to coded heroCampaigns content"}
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={toggling || offline}
+          onClick={() => void onToggleMaster()}
+          className={cn(
+            "relative h-9 w-[52px] shrink-0 rounded-full transition-colors",
+            adminEnabled ? "bg-[#00E575]" : "bg-white/15",
+          )}
+          aria-pressed={adminEnabled}
+          aria-label="Toggle admin banners"
+        >
+          <span
+            className={cn(
+              "absolute top-1 h-7 w-7 rounded-full bg-white shadow transition-transform",
+              adminEnabled ? "left-6" : "left-1",
+            )}
+          />
+        </button>
+      </div>
+
       {error ? (
         <div className="mb-4">
           <ErrorBlock message={error} />
@@ -1064,7 +1056,7 @@ function ContentInner() {
       {/* Stats */}
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
-          { label: "Positions", value: "5" },
+          { label: "Positions", value: "7" },
           { label: "Admin live", value: counts?.adminPublished ?? "—" },
           { label: "System", value: counts?.systemSlots ?? 2 },
           {
@@ -1086,7 +1078,7 @@ function ContentInner() {
         ))}
       </div>
 
-      {/* Grid — no side pane, clean full width */}
+      {/* Grid */}
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
         {slots.length === 0 ? (
           <EmptyState
@@ -1094,65 +1086,66 @@ function ContentInner() {
             body="Hero slots are not initialized on the server yet."
           />
         ) : (
-          slots.map((slot) => {
-            const creative =
-              slot.controlType === "admin"
-                ? slot.published || slot.draft || {}
-                : {
-                    headline: "System personalized",
-                    subheadline: "Adaptive | 6h cycle | not editable",
-                    imageUrl:
-                      recentPersonal.find((p) => p.position === slot.position)
-                        ?.imageUrl || "",
-                    kicker: "ADAPTIVE",
-                    ctaLabel: "—",
-                  };
-            const isSel = selected === slot.position && modalOpen;
-            return (
-              <button
-                key={slot.position}
-                type="button"
-                onClick={() => openSlot(slot.position)}
-                className={cn(
-                  "group text-left transition",
-                  isSel
-                    ? "ring-1 ring-[#00E575]/55"
-                    : "hover:ring-1 hover:ring-white/10",
-                )}
-              >
-                <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#11141A]/80">
-                  <BannerPreview
-                    creative={creative}
-                    position={slot.position}
-                    controlType={slot.controlType}
-                  />
-                  <div className="flex items-center justify-between gap-2 px-3.5 py-3">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-[#F5F7FA]">
-                        {slot.label || `Banner ${slot.position}`}
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-white/40">
-                        {slot.controlType === "system"
-                          ? "Locked | adaptive"
-                          : `v${slot.publishedVersion || 0} | ${
-                              slot.isActive === false ? "Off" : "On"
-                            }`}
-                      </p>
+          slots
+            .filter((s) => s.position >= 1)
+            .map((slot) => {
+              const creative =
+                slot.controlType === "admin"
+                  ? slot.published || slot.draft || {}
+                  : {
+                      headline: "System personalized",
+                      subheadline: "Adaptive | 2h cycle | not editable",
+                      imageUrl:
+                        recentPersonal.find((p) => p.position === slot.position)
+                          ?.imageUrl || "",
+                      kicker: "ADAPTIVE",
+                      ctaLabel: "—",
+                    };
+              const isSel = selected === slot.position && modalOpen;
+              return (
+                <button
+                  key={slot.position}
+                  type="button"
+                  onClick={() => openSlot(slot.position)}
+                  className={cn(
+                    "group text-left transition",
+                    isSel
+                      ? "ring-1 ring-[#00E575]/55"
+                      : "hover:ring-1 hover:ring-white/10",
+                  )}
+                >
+                  <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#11141A]/80">
+                    <BannerPreview
+                      creative={creative}
+                      position={slot.position}
+                      controlType={slot.controlType}
+                    />
+                    <div className="flex items-center justify-between gap-2 px-3.5 py-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-[#F5F7FA]">
+                          {slot.label || `Banner ${slot.position}`}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-white/40">
+                          {slot.controlType === "system"
+                            ? "Locked | adaptive"
+                            : `v${slot.publishedVersion || 0} | ${
+                                slot.isActive === false ? "Off" : "On"
+                              }`}
+                        </p>
+                      </div>
+                      {slot.controlType === "system" ? (
+                        <Lock className="h-4 w-4 shrink-0 text-white/35" />
+                      ) : (
+                        <Sparkles className="h-4 w-4 shrink-0 text-[#00E575]" />
+                      )}
                     </div>
-                    {slot.controlType === "system" ? (
-                      <Lock className="h-4 w-4 shrink-0 text-white/35" />
-                    ) : (
-                      <Sparkles className="h-4 w-4 shrink-0 text-[#00E575]" />
-                    )}
                   </div>
-                </div>
-              </button>
-            );
-          })
+                </button>
+              );
+            })
         )}
       </div>
 
-      {/* Popup */}
       <BannerModal
         open={modalOpen}
         onClose={closeModal}

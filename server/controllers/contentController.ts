@@ -1,3 +1,10 @@
+/**
+ * Plazore Content Controller — Hero Banners
+ *
+ * Public: resolved 7-slot hero (1 & 4 adaptive, 2/3/5/6/7 admin or coded)
+ * Admin: slots CRUD + master toggle (ON = admin creatives, OFF = coded fallbacks)
+ */
+
 import { Request, Response } from "express";
 import cloudinary from "../config/cloudinary.js";
 import HeroBanner from "../models/HeroBanner.js";
@@ -5,8 +12,14 @@ import PersonalizedBannerState from "../models/PersonalizedBannerState.js";
 import {
   ensureHeroSlots,
   resolvePublicHero,
+  getAdminBannersEnabled,
+  setAdminBannersEnabled,
   BANNER_CYCLE_MS,
 } from "../services/heroBannerService.js";
+
+const ADMIN_POSITIONS = [2, 3, 5, 6, 7];
+const SYSTEM_POSITIONS = [1, 4];
+const ALL_POSITIONS = [1, 2, 3, 4, 5, 6, 7];
 
 function clampText(s: string, max: number) {
   return String(s || "").trim().slice(0, max);
@@ -49,7 +62,19 @@ function sanitizeCreative(body: any) {
   };
 }
 
-/** Public — mixed 5-slot hero for web/app */
+function isAdminPosition(position: number) {
+  return ADMIN_POSITIONS.includes(position);
+}
+
+function isSystemPosition(position: number) {
+  return SYSTEM_POSITIONS.includes(position);
+}
+
+function isValidPosition(position: number) {
+  return ALL_POSITIONS.includes(position);
+}
+
+/** Public — resolved 7-slot hero for web / app */
 export const getPublicHero = async (req: Request, res: Response) => {
   try {
     const userId = (req as any).user?._id || null;
@@ -73,6 +98,7 @@ export const getPublicHero = async (req: Request, res: Response) => {
       data: {
         banners,
         cycleMs: BANNER_CYCLE_MS,
+        adminBannersEnabled: await getAdminBannersEnabled(),
       },
     });
   } catch (error: any) {
@@ -86,7 +112,8 @@ export const getAdminContent = async (req: Request, res: Response) => {
   try {
     await ensureHeroSlots();
 
-    const slots = await HeroBanner.find({})
+    // Real slots only (exclude master toggle position 0)
+    const slots = await HeroBanner.find({ position: { $gte: 1 } })
       .sort({ position: 1 })
       .populate("updatedBy", "name email")
       .lean();
@@ -100,6 +127,8 @@ export const getAdminContent = async (req: Request, res: Response) => {
       )
       .lean();
 
+    const adminBannersEnabled = await getAdminBannersEnabled();
+
     const counts = {
       adminPublished: (slots as any[]).filter(
         (s) => s.controlType === "admin" && s.published?.headline
@@ -109,6 +138,7 @@ export const getAdminContent = async (req: Request, res: Response) => {
       activePersonalCycles: await PersonalizedBannerState.countDocuments({
         expiresAt: { $gt: new Date() },
       }),
+      totalPositions: ALL_POSITIONS.length,
     };
 
     res.json({
@@ -118,6 +148,7 @@ export const getAdminContent = async (req: Request, res: Response) => {
         recentPersonal,
         counts,
         cycleMs: BANNER_CYCLE_MS,
+        adminBannersEnabled,
       },
     });
   } catch (error: any) {
@@ -126,20 +157,50 @@ export const getAdminContent = async (req: Request, res: Response) => {
   }
 };
 
+/**
+ * Master toggle
+ * ON  → slots 2,3,5,6,7 show admin published creatives
+ * OFF → those slots fall back to coded heroCampaigns content
+ * Slots 1 & 4 are never affected.
+ */
+export const setMasterToggle = async (req: Request, res: Response) => {
+  try {
+    const enabled = Boolean(req.body?.enabled);
+    await setAdminBannersEnabled(enabled);
+
+    res.json({
+      success: true,
+      data: {
+        adminBannersEnabled: enabled,
+        message: enabled
+          ? "Admin banners ON — slots 2, 3, 5, 6, 7 show published creatives"
+          : "Admin banners OFF — slots 2, 3, 5, 6, 7 use coded fallbacks",
+      },
+    });
+  } catch (error: any) {
+    console.error("setMasterToggle:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 export const getAdminBannerSlot = async (req: Request, res: Response) => {
   try {
     const position = parseInt(String(req.params.position), 10);
-    if (![1, 2, 3, 4, 5].includes(position)) {
+    if (!isValidPosition(position)) {
       return res
         .status(400)
-        .json({ success: false, message: "Invalid position" });
+        .json({ success: false, message: "Invalid position (1–7)" });
     }
+
     await ensureHeroSlots();
+
     const slot = await HeroBanner.findOne({ position })
       .populate("updatedBy", "name email")
       .lean();
-    if (!slot)
+
+    if (!slot) {
       return res.status(404).json({ success: false, message: "Not found" });
+    }
 
     let samplePersonal: any[] = [];
     if ((slot as any).controlType === "system") {
@@ -156,13 +217,23 @@ export const getAdminBannerSlot = async (req: Request, res: Response) => {
   }
 };
 
-/** Save draft for admin-controlled slots only */
+/** Save draft for admin-controlled slots only (2, 3, 5, 6, 7) */
 export const saveAdminBannerDraft = async (req: Request, res: Response) => {
   try {
     const position = parseInt(String(req.params.position), 10);
+
+    if (!isAdminPosition(position)) {
+      return res.status(403).json({
+        success: false,
+        message:
+          "Only admin slots (2, 3, 5, 6, 7) can be drafted. System slots 1 & 4 are adaptive.",
+      });
+    }
+
     const slot = await HeroBanner.findOne({ position });
-    if (!slot)
+    if (!slot) {
       return res.status(404).json({ success: false, message: "Not found" });
+    }
     if (slot.controlType !== "admin") {
       return res.status(403).json({
         success: false,
@@ -192,9 +263,18 @@ export const saveAdminBannerDraft = async (req: Request, res: Response) => {
 export const publishAdminBanner = async (req: Request, res: Response) => {
   try {
     const position = parseInt(String(req.params.position), 10);
+
+    if (!isAdminPosition(position)) {
+      return res.status(403).json({
+        success: false,
+        message: "Cannot publish system-personalized slots (1 & 4).",
+      });
+    }
+
     const slot = await HeroBanner.findOne({ position });
-    if (!slot)
+    if (!slot) {
       return res.status(404).json({ success: false, message: "Not found" });
+    }
     if (slot.controlType !== "admin") {
       return res.status(403).json({
         success: false,
@@ -210,6 +290,12 @@ export const publishAdminBanner = async (req: Request, res: Response) => {
       return res
         .status(400)
         .json({ success: false, message: "Nothing to publish" });
+    }
+
+    if (!creative?.imageUrl) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Banner image is required" });
     }
 
     const nextVersion = (slot.publishedVersion || 0) + 1;
@@ -233,6 +319,7 @@ export const publishAdminBanner = async (req: Request, res: Response) => {
     slot.isActive = req.body?.isActive === false ? false : true;
     slot.updatedBy = (req as any).user?._id;
 
+    if (!Array.isArray(slot.history)) (slot as any).history = [];
     (slot.history as any).push({
       version: nextVersion,
       creative,
@@ -295,18 +382,29 @@ export const uploadBannerImage = async (req: Request, res: Response) => {
 export const setAdminBannerActive = async (req: Request, res: Response) => {
   try {
     const position = parseInt(String(req.params.position), 10);
+
+    if (!isAdminPosition(position)) {
+      return res.status(403).json({
+        success: false,
+        message: "System slots (1 & 4) stay active for personalization.",
+      });
+    }
+
     const slot = await HeroBanner.findOne({ position });
-    if (!slot)
+    if (!slot) {
       return res.status(404).json({ success: false, message: "Not found" });
+    }
     if (slot.controlType !== "admin") {
       return res.status(403).json({
         success: false,
         message: "System slots stay active for personalization.",
       });
     }
+
     slot.isActive = Boolean(req.body?.isActive);
     slot.updatedBy = (req as any).user?._id;
     await slot.save();
+
     res.json({ success: true, data: slot });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
@@ -319,10 +417,10 @@ export const getAdminPersonalDiagnostics = async (
 ) => {
   try {
     const position = parseInt(String(req.query.position || "1"), 10);
-    if (![1, 4].includes(position)) {
+    if (!isSystemPosition(position)) {
       return res.status(400).json({
         success: false,
-        message: "Diagnostics only for positions 1 and 4",
+        message: "Diagnostics only for system positions 1 and 4",
       });
     }
 
