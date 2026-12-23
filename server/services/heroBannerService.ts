@@ -1,15 +1,14 @@
 /**
  * Plazore Hero Banner personalization
- * Same behavioral foundation as Adaptive Showroom.
  *
  * RULES:
- * - Slots 1 & 4 = always system adaptive (never depend on admin toggle)
- * - Slots 2, 3, 5, 6, 7 = admin-controlled when master toggle is ON
- * - When master toggle is OFF → coded fallbacks for 2,3,5,6,7
- * - Guests never get personalized banners
- * - Signed-in users with no real showroom activity also stay on the coded slides
- * - Personalized cycle = 2 hours (smooth, not abrupt)
- * - CTA follows the signal: product, category, or search
+ * - Slots 1 & 4 = always adaptive. Never depend on the admin toggle.
+ * - Slots 2, 3, 5, 6, 7 = admin when the master toggle is ON, coded slides when OFF.
+ * - Guests, and signed-in users with no real showroom activity, stay on the coded slides.
+ * - Real activity = open, cart, wishlist, purchase, search. Impressions do not count.
+ * - One signal owns the slide: product, store, category, or search.
+ *   Headline, image, and CTA all follow that same signal.
+ * - A real banner holds for 2 hours.
  */
 
 import crypto from "crypto";
@@ -19,26 +18,14 @@ import HeroBanner from "../models/HeroBanner.js";
 import PersonalizedBannerState from "../models/PersonalizedBannerState.js";
 import User from "../models/User.js";
 
-/** 2 hours — personalization refresh window */
 export const BANNER_CYCLE_MS = 1000 * 60 * 60 * 2;
-
 const MIN_BEHAVIORAL_SCORE = 2.5;
-
-/** Master toggle key stored as a special HeroBanner doc (position 0) */
 const MASTER_TOGGLE_POSITION = 0;
-
 const REAL_ACTIVITY = ["open", "cart", "wishlist", "purchase", "search"] as const;
 
-/** Coded fallbacks (match web heroCampaigns) — used when toggle OFF */
 const CODED_FALLBACKS: Record<
   number,
-  {
-    imageUrl: string;
-    headline: string;
-    subheadline: string;
-    ctaLabel: string;
-    kicker: string;
-  }
+  { imageUrl: string; headline: string; subheadline: string; ctaLabel: string; kicker: string }
 > = {
   1: {
     imageUrl: "/hero/welcome.jpg",
@@ -98,20 +85,7 @@ const CODED_FALLBACKS: Record<
   },
 };
 
-/** Adaptive static fallbacks for system slots when there is no activity */
-const STATIC_FALLBACKS: Record<
-  number,
-  {
-    imageUrl: string;
-    headline: string;
-    subheadline: string;
-    ctaLabel: string;
-    kicker: string;
-  }
-> = {
-  1: CODED_FALLBACKS[1],
-  4: CODED_FALLBACKS[4],
-};
+const STATIC_FALLBACKS = { 1: CODED_FALLBACKS[1], 4: CODED_FALLBACKS[4] };
 
 type InterestProfile = {
   categories: Map<string, number>;
@@ -123,64 +97,55 @@ type InterestProfile = {
   totalWeight: number;
 };
 
+type Signal =
+  | { kind: "product"; id: string; name: string; category: string; score: number }
+  | { kind: "seller"; id: string; storeName: string; score: number }
+  | { kind: "search"; query: string; score: number }
+  | { kind: "category"; category: string; score: number };
+
 function topKey(map: Map<string, number>): { key: string; score: number } {
   let key = "";
   let score = 0;
-  for (const [k, v] of map) {
-    if (v > score) {
-      key = k;
-      score = v;
-    }
-  }
+  for (const [k, v] of map) if (v > score) { key = k; score = v; }
   return { key, score };
 }
 
 function topN(map: Map<string, number>, n = 3): string[] {
-  return [...map.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, n)
-    .filter(([, s]) => s > 0)
-    .map(([k]) => k);
+  return [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).filter(([, s]) => s > 0).map(([k]) => k);
 }
 
 function firstNameOnly(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const part = String(raw).trim().split(/\s+/)[0] || "";
-  if (part.length < 2 || part.length > 16) return null;
+  if (!/^[A-Za-z][A-Za-z'-]{1,15}$/.test(part)) return null;
   return part.charAt(0).toUpperCase() + part.slice(1);
 }
 
-function softCat(category: string): string {
+function clip(s: string, max: number) {
+  const t = String(s || "").replace(/\s+/g, " ").trim();
+  if (t.length <= max) return t;
+  return t.slice(0, max - 1).trimEnd() + "…";
+}
+
+function softCat(category: string) {
   const c = String(category || "").trim();
-  return c || "pieces";
+  return c || "this";
 }
 
 function eventWeight(type: string): number {
   switch (type) {
-    case "purchase":
-      return 12;
-    case "cart":
-      return 7;
-    case "wishlist":
-      return 5;
-    case "search":
-      return 4;
-    case "open":
-      return 3;
-    case "impression":
-      return 0;
-    case "skip":
-      return -2;
-    default:
-      return 0;
+    case "purchase": return 12;
+    case "cart": return 7;
+    case "wishlist": return 5;
+    case "search": return 4;
+    case "open": return 3;
+    case "skip": return -2;
+    default: return 0;
   }
 }
 
-/** Read master toggle (default ON so admin content shows if never set) */
 export async function getAdminBannersEnabled(): Promise<boolean> {
-  const doc: any = await HeroBanner.findOne({
-    position: MASTER_TOGGLE_POSITION,
-  }).lean();
+  const doc: any = await HeroBanner.findOne({ position: MASTER_TOGGLE_POSITION }).lean();
   if (!doc) return true;
   return doc.isActive !== false;
 }
@@ -231,10 +196,7 @@ function guestStaticCreative(position: 1 | 4) {
   };
 }
 
-async function buildInterestProfile(
-  userId: string | null,
-  sessionId: string
-): Promise<InterestProfile> {
+async function buildInterestProfile(userId: string | null, sessionId: string): Promise<InterestProfile> {
   const profile: InterestProfile = {
     categories: new Map(),
     subCategories: new Map(),
@@ -244,44 +206,37 @@ async function buildInterestProfile(
     searchScore: 0,
     totalWeight: 0,
   };
-
   if (!userId) return profile;
 
-  const query: any = sessionId
-    ? { $or: [{ user: userId }, { sessionId }] }
-    : { user: userId };
-
+  const query: any = sessionId ? { $or: [{ user: userId }, { sessionId }] } : { user: userId };
   const events = await ShowroomEvent.find(query)
     .sort({ createdAt: -1 })
     .limit(120)
-    .populate("product", "category subCategory seller price")
+    .populate("product", "category subCategory seller")
     .lean();
 
   const now = Date.now();
-
   for (const ev of events as any[]) {
     const product = ev.product;
     if (!product) continue;
-
     const ageHours = (now - new Date(ev.createdAt).getTime()) / (1000 * 60 * 60);
-    const decay = Math.exp(-ageHours / 72);
-    const w = eventWeight(ev.type) * decay;
+    const w = eventWeight(ev.type) * Math.exp(-ageHours / 72);
     if (!w) continue;
 
     const cat = String(product.category || "").trim();
     const sub = String(product.subCategory || "").trim();
     const seller = String(product.seller?._id || product.seller || "").trim();
     const pid = String(product._id || "");
+    const real = (REAL_ACTIVITY as readonly string[]).includes(ev.type);
 
-    if (w > 0 && (REAL_ACTIVITY as readonly string[]).includes(ev.type)) {
+    if (w > 0 && real) {
       if (cat) profile.categories.set(cat, (profile.categories.get(cat) || 0) + w);
       if (sub) profile.subCategories.set(sub, (profile.subCategories.get(sub) || 0) + w);
       if (seller) profile.sellers.set(seller, (profile.sellers.get(seller) || 0) + w);
       if (pid) profile.products.set(pid, (profile.products.get(pid) || 0) + w);
       profile.totalWeight += w;
-
       const q = String(ev.query || "").trim();
-      if (ev.type === "search" && q && w > profile.searchScore) {
+      if (ev.type === "search" && q && w >= profile.searchScore) {
         profile.searchQuery = q;
         profile.searchScore = w;
       }
@@ -290,207 +245,192 @@ async function buildInterestProfile(
       if (pid) profile.products.set(pid, (profile.products.get(pid) || 0) + w);
     }
   }
-
   return profile;
 }
 
-type Wording = {
-  headline: string;
-  subheadline: string;
-  ctaLabel: string;
-  kicker: string;
-  usedName: boolean;
-};
+function writeCopy(signal: Signal, firstName: string | null, position: 1 | 4) {
+  const name = firstName;
+  const you = name ? `${name}, ` : "";
 
-function pickWording(
-  category: string,
-  firstName: string | null,
-  position: 1 | 4,
-  intensity: "strong" | "medium" | "weak"
-): Wording {
-  const cat = softCat(category);
-  const name = firstNameOnly(firstName);
-
-  const useName =
-    !!name &&
-    (intensity === "strong"
-      ? crypto.randomInt(0, 10) < 5
-      : intensity === "medium"
-        ? crypto.randomInt(0, 10) < 4
-        : crypto.randomInt(0, 10) < 5);
-
-  const framesStrong: Wording[] = [
-    {
-      headline: useName ? `${name}, more ${cat}` : `More in ${cat}`,
-      subheadline: "A clear next step from what you already liked.",
-      ctaLabel: "Continue",
-      kicker: "FOR YOU",
-      usedName: useName,
-    },
-    {
-      headline: useName ? `${cat} for you, ${name}` : `Worth a second look`,
-      subheadline: `${cat} — gathered simply, without the noise.`,
-      ctaLabel: "Browse",
-      kicker: cat.toUpperCase().slice(0, 18),
-      usedName: useName,
-    },
-    {
-      headline: `Keep exploring ${cat}`,
-      subheadline: useName
-        ? `${name}, a short edit that follows your interest.`
-        : "A short edit that follows your interest.",
-      ctaLabel: "See the edit",
-      kicker: "FOR YOU",
-      usedName: useName,
-    },
-  ];
-
-  const framesMedium: Wording[] = [
-    {
-      headline: useName ? `${name}, try ${cat}` : `Exploring ${cat}`,
-      subheadline: "A few pieces that match where you’ve been looking.",
-      ctaLabel: "Take a look",
-      kicker: "DISCOVERY",
-      usedName: useName,
-    },
-    {
-      headline: `Ideas in ${cat}`,
-      subheadline: useName
-        ? `${name}, curated to feel useful — not pushy.`
-        : "Curated to feel useful — not pushy.",
-      ctaLabel: "View",
-      kicker: cat.toUpperCase().slice(0, 18),
-      usedName: useName,
-    },
-  ];
-
-  const framesWeakNamed: Wording[] = name
-    ? [
-        {
-          headline: position === 1 ? `Welcome, ${name}` : `Hello, ${name}`,
-          subheadline:
-            position === 1
-              ? "The mall is calm on purpose. Start anywhere."
-              : "New pieces are on the floor when you’re ready.",
-          ctaLabel: position === 1 ? "Enter the mall" : "See what's new",
-          kicker: position === 1 ? "PLAZORE" : "ARRIVALS",
-          usedName: true,
-        },
-      ]
-    : [];
-
-  const framesWeak: Wording[] = [
-    {
-      headline: position === 1 ? "There's More to Shopping." : "Know Before You Buy.",
-      subheadline:
-        position === 1
-          ? "Discover products, explore businesses, and experience a digital mall built to take commerce further."
-          : "Make more informed purchasing decisions with Plazore AI.",
-      ctaLabel: position === 1 ? "Explore the Showroom" : "Discover Plazore AI",
-      kicker: position === 1 ? "PLAZORE" : "PLAZORE AI",
-      usedName: false,
-    },
-    ...framesWeakNamed,
-  ];
-
-  const pool =
-    intensity === "strong"
-      ? framesStrong
-      : intensity === "medium"
-        ? framesMedium
-        : framesWeak;
-
-  return pool[crypto.randomInt(0, pool.length)];
-}
-
-async function pickVisual(
-  category: string,
-  region: string
-): Promise<{
-  imageUrl: string;
-  productId: string | null;
-  visualSource: string;
-}> {
-  if (category) {
-    const esc = category.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const product: any = await Product.findOne({
-      isActive: true,
-      category: { $regex: `^${esc}$`, $options: "i" },
-      ...(region ? { region: { $regex: region, $options: "i" } } : {}),
-      "images.0": { $exists: true },
-    })
-      .sort({ updatedAt: -1 })
-      .select("images")
-      .lean();
-
-    if (product?.images?.[0]) {
+  if (signal.kind === "product") {
+    const piece = signal.name ? clip(signal.name, 42) : "";
+    if (position === 1) {
       return {
-        imageUrl: String(product.images[0]),
-        productId: String(product._id),
-        visualSource: "product_image",
+        kicker: "FOR YOU",
+        headline: clip(name ? `${name}, this one stayed.` : "This one stayed with you.", 72),
+        subheadline: piece
+          ? clip(`${piece}. You already opened it. It is still here.`, 150)
+          : "You already opened this. It is still here, if you want another look.",
+        ctaLabel: "View product",
+        ctaAction: "product",
+        ctaTarget: signal.id,
       };
     }
-
-    const any: any = await Product.findOne({
-      isActive: true,
-      category: { $regex: `^${esc}$`, $options: "i" },
-      "images.0": { $exists: true },
-    })
-      .sort({ updatedAt: -1 })
-      .select("images")
-      .lean();
-
-    if (any?.images?.[0]) {
-      return {
-        imageUrl: String(any.images[0]),
-        productId: String(any._id),
-        visualSource: "product_image",
-      };
-    }
+    return {
+      kicker: "STILL HERE",
+      headline: clip(name ? `${name}, take another look.` : "Take another look.", 72),
+      subheadline: piece
+        ? clip(`${piece}. Same piece. Only if you want it.`, 150)
+        : "Same piece you paused on. Only if you want it.",
+      ctaLabel: "View product",
+      ctaAction: "product",
+      ctaTarget: signal.id,
+    };
   }
 
+  if (signal.kind === "seller") {
+    const store = signal.storeName ? clip(signal.storeName, 28) : "";
+    if (position === 1) {
+      return {
+        kicker: "A STORE YOU KNOW",
+        headline: clip(name ? `${name}, their floor is open.` : "Their floor is still open.", 72),
+        subheadline: store
+          ? clip(`You have already spent time with ${store}. A quiet return.`, 150)
+          : "You have already spent time in this store. A quiet return.",
+        ctaLabel: "Visit store",
+        ctaAction: "seller",
+        ctaTarget: signal.id,
+      };
+    }
+    return {
+      kicker: "BACK TO THEM",
+      headline: "A store you already know.",
+      subheadline: store
+        ? clip(name ? `${name}, ${store} is still on the floor.` : `${store} is still on the floor.`, 150)
+        : clip(`${you}nothing new. Just their floor again.`.replace(/^./, (c) => c.toUpperCase()), 150),
+      ctaLabel: "Visit store",
+      ctaAction: "seller",
+      ctaTarget: signal.id,
+    };
+  }
+
+  if (signal.kind === "search") {
+    const q = clip(signal.query, 28);
+    if (position === 1) {
+      return {
+        kicker: "YOUR SEARCH",
+        headline: clip(`Still on “${q}”.`, 72),
+        subheadline: clip(name ? `${name}, the same search, kept short.` : "The same search, kept short.", 150),
+        ctaLabel: "See results",
+        ctaAction: "search",
+        ctaTarget: signal.query,
+      };
+    }
+    return {
+      kicker: "STILL LOOKING",
+      headline: "That search, once more.",
+      subheadline: clip(name ? `${name}, “${q}” is still the thread.` : `“${q}” is still the thread.`, 150),
+      ctaLabel: "See results",
+      ctaAction: "search",
+      ctaTarget: signal.query,
+    };
+  }
+
+  const cat = softCat(signal.category);
+  if (position === 1) {
+    return {
+      kicker: cat.toUpperCase().slice(0, 18),
+      headline: clip(name ? `${name}, a little more ${cat}.` : `A little more ${cat}.`, 72),
+      subheadline: "Only near what you have already been looking at.",
+      ctaLabel: "See this",
+      ctaAction: "category",
+      ctaTarget: signal.category,
+    };
+  }
   return {
-    imageUrl: "",
-    productId: null,
-    visualSource: "static_hero",
+    kicker: "QUIETLY",
+    headline: clip(`A quieter pass through ${cat}.`, 72),
+    subheadline: clip(name ? `${name}, only what sits near your last look.` : "Only what sits near your last look.", 150),
+    ctaLabel: "See this",
+    ctaAction: "category",
+    ctaTarget: signal.category,
   };
 }
 
-function intensityFromScore(score: number): "strong" | "medium" | "weak" {
-  if (score >= 12) return "strong";
-  if (score >= MIN_BEHAVIORAL_SCORE) return "medium";
-  return "weak";
+async function chooseSignal(profile: InterestProfile): Promise<Signal | null> {
+  const product = topKey(profile.products);
+  const seller = topKey(profile.sellers);
+  const category = topKey(profile.categories);
+  const searchScore = profile.searchScore;
+  const searchQuery = profile.searchQuery;
+
+  const ranked: Array<{ kind: Signal["kind"]; score: number }> = [
+    { kind: "product", score: product.score },
+    { kind: "seller", score: seller.score },
+    { kind: "search", score: searchScore },
+    { kind: "category", score: category.score },
+  ].filter((x) => x.score >= MIN_BEHAVIORAL_SCORE);
+
+  if (!ranked.length || profile.totalWeight < MIN_BEHAVIORAL_SCORE) return null;
+  ranked.sort((a, b) => b.score - a.score);
+  const winner = ranked[0];
+
+  if (winner.kind === "product" && product.key) {
+    const p: any = await Product.findById(product.key).select("name category").lean();
+    return {
+      kind: "product",
+      id: product.key,
+      name: String(p?.name || "").trim(),
+      category: String(p?.category || category.key || "").trim(),
+      score: product.score,
+    };
+  }
+
+  if (winner.kind === "seller" && seller.key) {
+    const u: any = await User.findById(seller.key).select("storeName").lean();
+    return {
+      kind: "seller",
+      id: seller.key,
+      storeName: String(u?.storeName || "").trim(),
+      score: seller.score,
+    };
+  }
+
+  if (winner.kind === "search" && searchQuery) {
+    return { kind: "search", query: searchQuery, score: searchScore };
+  }
+
+  if (category.key) {
+    return { kind: "category", category: category.key, score: category.score };
+  }
+  return null;
 }
 
-function planCta(opts: {
-  productId: string | null;
-  productScore: number;
-  category: string;
-  categoryScore: number;
-  searchQuery: string;
-  searchScore: number;
-  fallbackLabel: string;
-}) {
-  const { productId, productScore, category, categoryScore, searchQuery, searchScore, fallbackLabel } = opts;
-
-  if (
-    productId &&
-    productScore >= MIN_BEHAVIORAL_SCORE &&
-    productScore >= categoryScore &&
-    productScore >= searchScore
-  ) {
-    return { ctaAction: "product", ctaTarget: productId, ctaLabel: "View product" };
+async function imageForSignal(signal: Signal, region: string, fallback: string) {
+  if (signal.kind === "product") {
+    const p: any = await Product.findById(signal.id).select("images").lean();
+    if (p?.images?.[0]) return { imageUrl: String(p.images[0]), productId: signal.id, visualSource: "product_image" };
   }
 
-  if (searchQuery && searchScore >= MIN_BEHAVIORAL_SCORE && searchScore >= categoryScore) {
-    return { ctaAction: "search", ctaTarget: searchQuery, ctaLabel: "See results" };
+  if (signal.kind === "seller") {
+    const p: any = await Product.findOne({
+      isActive: true,
+      seller: signal.id,
+      "images.0": { $exists: true },
+    }).sort({ updatedAt: -1 }).select("images").lean();
+    if (p?.images?.[0]) return { imageUrl: String(p.images[0]), productId: String(p._id), visualSource: "product_image" };
   }
 
-  if (category && categoryScore >= MIN_BEHAVIORAL_SCORE) {
-    return { ctaAction: "category", ctaTarget: category, ctaLabel: fallbackLabel || "Shop this" };
+  const category = signal.kind === "category" ? signal.category : signal.kind === "product" ? signal.category : "";
+  if (category) {
+    const esc = category.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regionQuery = region ? { region: { $regex: region, $options: "i" } } : {};
+    const p: any =
+      (await Product.findOne({
+        isActive: true,
+        category: { $regex: `^${esc}$`, $options: "i" },
+        ...regionQuery,
+        "images.0": { $exists: true },
+      }).sort({ updatedAt: -1 }).select("images").lean()) ||
+      (await Product.findOne({
+        isActive: true,
+        category: { $regex: `^${esc}$`, $options: "i" },
+        "images.0": { $exists: true },
+      }).sort({ updatedAt: -1 }).select("images").lean());
+    if (p?.images?.[0]) return { imageUrl: String(p.images[0]), productId: String(p._id), visualSource: "product_image" };
   }
 
-  return { ctaAction: "scroll_showroom", ctaTarget: "", ctaLabel: fallbackLabel || "Explore" };
+  return { imageUrl: fallback, productId: null as string | null, visualSource: "static_hero" };
 }
 
 async function generatePersonalizedCreative(opts: {
@@ -500,85 +440,45 @@ async function generatePersonalizedCreative(opts: {
   region: string;
   firstName: string | null;
 }) {
-  const { position, userId, sessionId, region, firstName } = opts;
-  const profile = await buildInterestProfile(userId, sessionId);
-  const topCat = topKey(profile.categories);
+  const profile = await buildInterestProfile(opts.userId, opts.sessionId);
+  const signal = await chooseSignal(profile);
+  if (!signal) return null;
+
+  const name = firstNameOnly(opts.firstName);
+  const copy = writeCopy(signal, name, opts.position);
+  const fallback = STATIC_FALLBACKS[opts.position];
+  const visual = await imageForSignal(signal, opts.region, fallback.imageUrl);
   const topSub = topKey(profile.subCategories);
-  const topProduct = topKey(profile.products);
-
-  const hasSignal =
-    profile.totalWeight >= MIN_BEHAVIORAL_SCORE &&
-    ((topCat.score >= MIN_BEHAVIORAL_SCORE && !!topCat.key) ||
-      topProduct.score >= MIN_BEHAVIORAL_SCORE ||
-      profile.searchScore >= MIN_BEHAVIORAL_SCORE);
-
-  if (!hasSignal) return null;
-
-  const intensity = intensityFromScore(Math.max(topCat.score, topProduct.score, profile.searchScore));
-  const fallback = STATIC_FALLBACKS[position] || CODED_FALLBACKS[position];
-  const wording = pickWording(topCat.key || "", firstName, position, intensity === "weak" ? "medium" : intensity);
-
-  let imageUrl = fallback.imageUrl;
-  let productId: string | null = null;
-  let visualSource = "static_hero";
-
-  if (topProduct.key && topProduct.score >= MIN_BEHAVIORAL_SCORE) {
-    const touched: any = await Product.findById(topProduct.key).select("images").lean();
-    if (touched?.images?.[0]) {
-      imageUrl = String(touched.images[0]);
-      productId = topProduct.key;
-      visualSource = "product_image";
-    }
-  }
-
-  if (!productId && topCat.key) {
-    const visual = await pickVisual(topCat.key, region);
-    if (visual.imageUrl) {
-      imageUrl = visual.imageUrl;
-      productId = visual.productId;
-      visualSource = visual.visualSource;
-    }
-  }
-
-  const cta = planCta({
-    productId: topProduct.score >= MIN_BEHAVIORAL_SCORE ? topProduct.key : productId,
-    productScore: topProduct.score,
-    category: topCat.key,
-    categoryScore: topCat.score,
-    searchQuery: profile.searchQuery,
-    searchScore: profile.searchScore,
-    fallbackLabel: wording.ctaLabel,
-  });
-
-  const supporting = topN(profile.categories, 3)
-    .filter((c) => c !== topCat.key)
-    .map((c) => `Also active in ${c}`);
-  if (topSub.key) supporting.unshift(`Sub-focus: ${topSub.key}`);
+  const others = topN(profile.categories, 3).filter((c) => signal.kind !== "category" || c !== signal.category);
 
   const now = new Date();
-
   return {
-    imageUrl,
-    headline: wording.headline,
-    subheadline: wording.subheadline,
-    ctaLabel: cta.ctaLabel,
-    ctaAction: cta.ctaAction,
-    ctaTarget: cta.ctaTarget,
-    kicker: wording.kicker,
-    usedName: wording.usedName,
+    imageUrl: visual.imageUrl || fallback.imageUrl,
+    headline: copy.headline,
+    subheadline: copy.subheadline,
+    ctaLabel: copy.ctaLabel,
+    ctaAction: copy.ctaAction,
+    ctaTarget: copy.ctaTarget,
+    kicker: copy.kicker,
+    usedName: Boolean(name),
     mode: "behavioral" as const,
     primarySignal:
-      cta.ctaAction === "product"
-        ? "Opened from a product they already engaged with."
-        : cta.ctaAction === "search"
-          ? `Opened from their search “${profile.searchQuery}”.`
-          : `Opened from their interest in ${topCat.key}.`,
-    supportingSignals: supporting.slice(0, 4),
-    categoryContext: topCat.key,
+      signal.kind === "product"
+        ? "Returned the product they already engaged with."
+        : signal.kind === "seller"
+          ? "Returned the store they already spent time in."
+          : signal.kind === "search"
+            ? `Followed their search “${signal.query}”.`
+            : `Followed their interest in ${signal.category}.`,
+    supportingSignals: [
+      ...(topSub.key ? [`Sub-focus: ${topSub.key}`] : []),
+      ...others.map((c) => `Also active in ${c}`),
+    ].slice(0, 4),
+    categoryContext: signal.kind === "category" ? signal.category : signal.kind === "product" ? signal.category : "",
     subCategoryContext: topSub.key || "",
-    visualSource,
-    productId: cta.ctaAction === "product" ? cta.ctaTarget : productId,
-    signalScore: Math.round(Math.max(topCat.score, topProduct.score, profile.searchScore) * 10) / 10,
+    visualSource: visual.visualSource,
+    productId: copy.ctaAction === "product" ? copy.ctaTarget : visual.productId,
+    signalScore: Math.round(signal.score * 10) / 10,
     cycleId: crypto.randomBytes(8).toString("hex"),
     generatedAt: now,
     expiresAt: new Date(now.getTime() + BANNER_CYCLE_MS),
@@ -586,11 +486,7 @@ async function generatePersonalizedCreative(opts: {
 }
 
 export async function ensureHeroSlots() {
-  const specs: Array<{
-    position: number;
-    controlType: "system" | "admin";
-    label: string;
-  }> = [
+  const specs: Array<{ position: number; controlType: "system" | "admin"; label: string }> = [
     { position: 1, controlType: "system", label: "Banner 1 — Personalized" },
     { position: 2, controlType: "admin", label: "Banner 2 — Admin Controlled" },
     { position: 3, controlType: "admin", label: "Banner 3 — Admin Controlled" },
@@ -603,7 +499,6 @@ export async function ensureHeroSlots() {
   for (const s of specs) {
     const existing = await HeroBanner.findOne({ position: s.position });
     if (existing) continue;
-
     const def = CODED_FALLBACKS[s.position];
     const creative = {
       imageUrl: def?.imageUrl || "/hero/welcome.jpg",
@@ -614,7 +509,6 @@ export async function ensureHeroSlots() {
       ctaTarget: "",
       kicker: def?.kicker || "",
     };
-
     await HeroBanner.create({
       position: s.position,
       controlType: s.controlType,
@@ -625,15 +519,7 @@ export async function ensureHeroSlots() {
       draft: creative,
       history:
         s.controlType === "admin"
-          ? [
-              {
-                version: 1,
-                creative,
-                status: "published",
-                publishedAt: new Date(),
-                note: "Seeded from coded campaign assets",
-              },
-            ]
+          ? [{ version: 1, creative, status: "published", publishedAt: new Date(), note: "Seeded from coded campaign assets" }]
           : [],
     });
   }
@@ -662,10 +548,6 @@ export async function resolvePersonalizedSlot(opts: {
 }) {
   const position = opts.position;
   const userId = opts.userId ? String(opts.userId) : null;
-  const sessionId = String(opts.sessionId || "").trim();
-  const region = String(opts.region || "NG").toUpperCase();
-  const force = Boolean(opts.forceRefresh);
-
   if (!userId) return guestStaticCreative(position);
 
   const filter = { position, user: userId };
@@ -681,13 +563,12 @@ export async function resolvePersonalizedSlot(opts: {
     state.mode === "behavioral" &&
     state.headline &&
     state.ctaAction &&
+    state.ctaTarget &&
     state.expiresAt &&
     new Date(state.expiresAt).getTime() > Date.now() &&
-    !force;
+    !opts.forceRefresh;
 
-  if (stillValid) {
-    return { ...state, reuse: true, nextRefreshAt: state.expiresAt };
-  }
+  if (stillValid) return { ...state, reuse: true, nextRefreshAt: state.expiresAt };
 
   let firstName: string | null = null;
   try {
@@ -700,37 +581,19 @@ export async function resolvePersonalizedSlot(opts: {
   const generated = await generatePersonalizedCreative({
     position,
     userId,
-    sessionId,
-    region,
+    sessionId: String(opts.sessionId || "").trim(),
+    region: String(opts.region || "NG").toUpperCase(),
     firstName,
   });
-
   if (!generated) return guestStaticCreative(position);
 
   const payload = {
     user: userId,
     sessionId: "",
     position,
-    region,
-    imageUrl: generated.imageUrl,
-    headline: generated.headline,
-    subheadline: generated.subheadline,
-    ctaLabel: generated.ctaLabel,
-    ctaAction: generated.ctaAction,
-    ctaTarget: generated.ctaTarget,
-    kicker: generated.kicker,
-    usedName: generated.usedName,
-    mode: "behavioral" as const,
-    primarySignal: generated.primarySignal,
-    supportingSignals: generated.supportingSignals,
-    categoryContext: generated.categoryContext,
-    subCategoryContext: generated.subCategoryContext,
-    visualSource: generated.visualSource,
+    region: String(opts.region || "NG").toUpperCase(),
+    ...generated,
     productId: generated.productId || null,
-    signalScore: generated.signalScore,
-    cycleId: generated.cycleId,
-    generatedAt: generated.generatedAt,
-    expiresAt: generated.expiresAt,
   };
 
   try {
@@ -754,15 +617,9 @@ export async function resolvePublicHero(opts: {
   forceRefresh?: boolean;
 }) {
   await ensureHeroSlots();
-
   const userId = opts.userId ? String(opts.userId) : null;
-  const sessionId = userId ? String(opts.sessionId || "").trim() : "";
   const adminEnabled = await getAdminBannersEnabled();
-
-  const slots = await HeroBanner.find({ position: { $gte: 1 } })
-    .sort({ position: 1 })
-    .lean();
-
+  const slots = await HeroBanner.find({ position: { $gte: 1 } }).sort({ position: 1 }).lean();
   const banners = [];
 
   for (const slot of slots as any[]) {
@@ -770,11 +627,10 @@ export async function resolvePublicHero(opts: {
       const pers = await resolvePersonalizedSlot({
         position: slot.position as 1 | 4,
         userId,
-        sessionId,
+        sessionId: userId ? String(opts.sessionId || "").trim() : "",
         region: opts.region,
         forceRefresh: opts.forceRefresh,
       });
-
       banners.push({
         position: slot.position,
         controlType: "system",
@@ -799,7 +655,10 @@ export async function resolvePublicHero(opts: {
           signalScore: pers.signalScore,
         },
       });
-    } else if (adminEnabled) {
+      continue;
+    }
+
+    if (adminEnabled) {
       const c = slot.published || {};
       banners.push({
         position: slot.position,

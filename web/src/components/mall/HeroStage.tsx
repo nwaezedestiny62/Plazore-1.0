@@ -43,26 +43,51 @@ function sameDeck(a: HeroSlide[], b: HeroSlide[]) {
       s.id === b[i]?.id &&
       s.image === b[i]?.image &&
       s.headline === b[i]?.headline &&
+      s.ctaAction === b[i]?.ctaAction &&
       s.ctaTarget === b[i]?.ctaTarget
   );
 }
 
 function goToBannerTarget(slide: HeroSlide, onEnterShowroom: () => void) {
-  const action = slide.ctaAction || "scroll_showroom";
-  const target = slide.ctaTarget || "";
+  const action = String(slide.ctaAction || "scroll_showroom").trim();
+  const target = String(slide.ctaTarget || "").trim();
 
   if (action === "product" && target) {
     window.location.href = `/product/${encodeURIComponent(target)}`;
     return;
   }
+
+  if ((action === "seller" || action === "store") && target) {
+    window.location.href = `/store/${encodeURIComponent(target)}`;
+    return;
+  }
+
   if (action === "category" && target) {
     window.location.href = `/browse?category=${encodeURIComponent(target)}`;
     return;
   }
+
   if (action === "search" && target) {
     window.location.href = `/browse?q=${encodeURIComponent(target)}`;
     return;
   }
+
+  if (action === "url" && target) {
+    if (target.startsWith("/") && !target.startsWith("//")) {
+      window.location.href = target;
+      return;
+    }
+    try {
+      const next = new URL(target);
+      if (next.protocol === "https:" || next.protocol === "http:") {
+        window.location.href = next.toString();
+        return;
+      }
+    } catch {
+      /* fall through */
+    }
+  }
+
   onEnterShowroom();
 }
 
@@ -204,7 +229,7 @@ export function HeroStage({ slides: rawSlides, onEnterShowroom }: Props) {
         <div className="absolute bottom-[4.25rem] left-5 z-20 flex items-center gap-1.5 sm:bottom-24 sm:left-8 md:bottom-10 md:left-14 lg:left-24">
           {deck.map((s, i) => (
             <button
-              key={s.id}
+              key={`${s.id}-${i}`}
               type="button"
               aria-label={s.kicker}
               onClick={() => go(i)}
