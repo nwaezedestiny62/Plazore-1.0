@@ -5,12 +5,9 @@
  */
 
 import { HERO_SLIDES, type HeroSlide } from "@/lib/heroCampaigns";
-import {
-  getShowroomSessionId,
-} from "@/lib/showroomEvents";
+import { getShowroomSessionId } from "@/lib/showroomEvents";
 
-const API =
-  process.env.NEXT_PUBLIC_API_URL || "https://plazore-api.onrender.com/api";
+const API = process.env.NEXT_PUBLIC_API_URL || "https://plazore-api.onrender.com/api";
 
 export type ApiHeroBanner = {
   position: number;
@@ -38,10 +35,10 @@ function mapBanner(b: ApiHeroBanner, index: number): HeroSlide | null {
     image: image || fallback?.image || "/hero/welcome.jpg",
     kicker: String(b.kicker || "PLAZORE").toUpperCase(),
     headline: headline || fallback?.headline || "Plazore",
-    subheadline:
-      String(b.subheadline || "").trim() || fallback?.subheadline || "",
-    ctaLabel:
-      String(b.ctaLabel || "").trim() || fallback?.ctaLabel || "Explore",
+    subheadline: String(b.subheadline || "").trim() || fallback?.subheadline || "",
+    ctaLabel: String(b.ctaLabel || "").trim() || fallback?.ctaLabel || "Explore",
+    ctaAction: String(b.ctaAction || "scroll_showroom"),
+    ctaTarget: String(b.ctaTarget || ""),
   };
 }
 
@@ -67,9 +64,7 @@ export async function fetchHeroBanners(opts?: {
       ? `/content/hero?${params.toString()}`
       : `/content/hero/public?${params.toString()}`;
 
-    const headers: Record<string, string> = {
-      Accept: "application/json",
-    };
+    const headers: Record<string, string> = { Accept: "application/json" };
     if (opts?.token) headers.Authorization = `Bearer ${opts.token}`;
 
     const res = await fetch(`${API}${path}`, {
@@ -88,10 +83,7 @@ export async function fetchHeroBanners(opts?: {
           ? json.data
           : [];
 
-    const mapped = list
-      .map((b, i) => mapBanner(b, i))
-      .filter(Boolean) as HeroSlide[];
-
+    const mapped = list.map((b, i) => mapBanner(b, i)).filter(Boolean) as HeroSlide[];
     if (mapped.length > 0) return mapped;
   } catch (e) {
     console.warn("[fetchHeroBanners] fallback to static", e);
@@ -100,7 +92,6 @@ export async function fetchHeroBanners(opts?: {
   return HERO_SLIDES;
 }
 
-/** Prefetch images so crossfade never flashes empty */
 export function prefetchHeroImages(slides: HeroSlide[]) {
   if (typeof window === "undefined") return;
   slides.forEach((s) => {

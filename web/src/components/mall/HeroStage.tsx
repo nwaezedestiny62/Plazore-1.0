@@ -2,11 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
-import {
-  HERO_SLIDES,
-  warmHeroImages,
-  type HeroSlide,
-} from "@/lib/heroCampaigns";
+import { HERO_SLIDES, warmHeroImages, type HeroSlide } from "@/lib/heroCampaigns";
 
 const HOLD_MS = 6800;
 const FADE_MS = 1200;
@@ -42,7 +38,32 @@ function SafeHeroImg({ src, live }: { src: string; live: boolean }) {
 
 function sameDeck(a: HeroSlide[], b: HeroSlide[]) {
   if (a.length !== b.length) return false;
-  return a.every((s, i) => s.id === b[i]?.id && s.image === b[i]?.image);
+  return a.every(
+    (s, i) =>
+      s.id === b[i]?.id &&
+      s.image === b[i]?.image &&
+      s.headline === b[i]?.headline &&
+      s.ctaTarget === b[i]?.ctaTarget
+  );
+}
+
+function goToBannerTarget(slide: HeroSlide, onEnterShowroom: () => void) {
+  const action = slide.ctaAction || "scroll_showroom";
+  const target = slide.ctaTarget || "";
+
+  if (action === "product" && target) {
+    window.location.href = `/product/${encodeURIComponent(target)}`;
+    return;
+  }
+  if (action === "category" && target) {
+    window.location.href = `/browse?category=${encodeURIComponent(target)}`;
+    return;
+  }
+  if (action === "search" && target) {
+    window.location.href = `/browse?q=${encodeURIComponent(target)}`;
+    return;
+  }
+  onEnterShowroom();
 }
 
 type Props = {
@@ -83,7 +104,7 @@ export function HeroStage({ slides: rawSlides, onEnterShowroom }: Props) {
       setIndex(i);
       setEpoch((e) => e + 1);
     },
-    [count],
+    [count]
   );
 
   useEffect(() => {
@@ -130,7 +151,7 @@ export function HeroStage({ slides: rawSlides, onEnterShowroom }: Props) {
 
       <div className="relative z-10 flex h-full flex-col justify-end px-5 pb-[5.5rem] pt-24 sm:px-8 sm:pb-28 md:justify-center md:px-14 md:pb-16 lg:px-24">
         <div
-          key={`${current.id}-${current.image}`}
+          key={`${current.id}-${current.image}-${current.headline}`}
           className="max-w-[19rem] sm:max-w-[26rem] md:max-w-[34rem] lg:max-w-[40rem]"
         >
           <p className="cine-kicker text-[10px] font-semibold tracking-[0.42em] text-[#7DFFC6] sm:text-[11px]">
@@ -144,13 +165,12 @@ export function HeroStage({ slides: rawSlides, onEnterShowroom }: Props) {
           </p>
           <button
             type="button"
-            onClick={onEnterShowroom}
+            onClick={() => goToBannerTarget(current, onEnterShowroom)}
             className="cine-cta mt-6 inline-flex items-center px-5 py-3 text-[11px] font-semibold tracking-[0.18em] uppercase text-white transition duration-500 hover:brightness-110 active:translate-y-px sm:mt-7 sm:px-7 sm:py-3.5"
             style={{
               background:
                 "linear-gradient(100deg, #06281C 0%, #0B6B45 30%, #0E4F8A 74%, #12306A 100%)",
-              boxShadow:
-                "0 1px 0 rgba(255,255,255,0.16) inset, 0 16px 40px rgba(0,0,0,0.35)",
+              boxShadow: "0 1px 0 rgba(255,255,255,0.16) inset, 0 16px 40px rgba(0,0,0,0.35)",
               border: "1px solid rgba(125,255,198,0.28)",
             }}
           >
@@ -202,9 +222,7 @@ export function HeroStage({ slides: rawSlides, onEnterShowroom }: Props) {
         className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-1 text-white/50 transition duration-300 hover:text-white/90 sm:bottom-5"
         aria-label="Enter showroom"
       >
-        <span className="text-[9px] font-semibold tracking-[0.28em] uppercase">
-          Showroom
-        </span>
+        <span className="text-[9px] font-semibold tracking-[0.28em] uppercase">Showroom</span>
         <ChevronDown className="h-5 w-5 animate-bounce" strokeWidth={1.5} />
       </button>
 

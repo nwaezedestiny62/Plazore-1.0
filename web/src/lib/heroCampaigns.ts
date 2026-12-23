@@ -5,6 +5,8 @@ export type HeroSlide = {
   headline: string;
   subheadline: string;
   ctaLabel: string;
+  ctaAction?: string;
+  ctaTarget?: string;
 };
 
 /**
@@ -59,28 +61,26 @@ export const HERO_SLIDES: HeroSlide[] = [
       "Move from discovering products to making purchases and following your order through delivery. Commerce, connected from start to finish.",
     ctaLabel: "Experience Plazore",
   },
-  // NEW admin-capable slots (fallback content when toggle is OFF)
   {
-  id: "makers-edit",
-  image: "/hero/featured.jpg",
-  kicker: "A WORLD OF BUSINESSES",
-  headline: "Small Names. Big Ambitions.",
-  subheadline:
-    "From emerging brands to businesses already making their mark, Plazore brings different ambitions, industries, and enterprises into one marketplace.",
-  ctaLabel: "Explore the Marketplace",
-},
+    id: "makers-edit",
+    image: "/hero/featured.jpg",
+    kicker: "A WORLD OF BUSINESSES",
+    headline: "Small Names. Big Ambitions.",
+    subheadline:
+      "From emerging brands to businesses already making their mark, Plazore brings different ambitions, industries, and enterprises into one marketplace.",
+    ctaLabel: "Explore the Marketplace",
+  },
   {
-  id: "quiet-finds",
-  image: "/hero/summer.jpg",
-  kicker: "EVERYDAY LIVING",
-  headline: "Life Needs Good Finds.",
-  subheadline:
-    "The things you use, the things you love, and the things that make everyday life better. Bring more of what matters into reach.",
-  ctaLabel: "Explore What's Available",
-},
+    id: "quiet-finds",
+    image: "/hero/summer.jpg",
+    kicker: "EVERYDAY LIVING",
+    headline: "Life Needs Good Finds.",
+    subheadline:
+      "The things you use, the things you love, and the things that make everyday life better. Bring more of what matters into reach.",
+    ctaLabel: "Explore What's Available",
+  },
 ];
 
-/** Map position (1-based) → coded fallback slide */
 export function getCodedSlide(position: number): HeroSlide {
   const idx = Math.max(0, Math.min(position - 1, HERO_SLIDES.length - 1));
   return HERO_SLIDES[idx];
@@ -113,8 +113,8 @@ export function warmHeroImages(slides: HeroSlide[]): Promise<void> {
           img.decoding = "async";
           img.src = s.image;
           if (img.complete) decode();
-        }),
-    ),
+        })
+    )
   ).then(() => undefined);
 }
 
