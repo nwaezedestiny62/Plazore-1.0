@@ -1,9 +1,10 @@
 import mongoose from "mongoose";
 
 /**
- * One document per hero position (1–7).
+ * One document per hero position.
  *
- * Positions 1 & 4 → controlType "system"  (always adaptive / personalized)
+ * position 0        → master toggle document (not a visible slot)
+ * Positions 1 & 4   → controlType "system" (always adaptive / personalized)
  * Positions 2, 3, 5, 6, 7 → controlType "admin" (full CMS)
  *
  * Master toggle (handled in service) decides whether admin slots
@@ -22,7 +23,7 @@ const creativeSchema = new mongoose.Schema(
       default: "scroll_showroom",
       // scroll_showroom | category | product | store | url | campaign
     },
-    ctaTarget: { type: String, default: "" }, // category key, product id, store id, or url
+    ctaTarget: { type: String, default: "" },
     kicker: { type: String, default: "", maxlength: 40 },
   },
   { _id: false }
@@ -55,8 +56,8 @@ const heroBannerSchema = new mongoose.Schema(
       type: Number,
       required: true,
       unique: true,
-      min: 1,
-      max: 7, // ← was 5 — this is the fix
+      min: 0, // 0 = master toggle document
+      max: 7, // visible slots 1–7
       index: true,
     },
     controlType: {
